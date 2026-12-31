@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class CaptchaChallenge(BaseModel):
@@ -16,7 +16,16 @@ class CaptchaChallenge(BaseModel):
     expires_in: int
 
 
-class UserCreate(BaseModel):
+class PasswordInput(BaseModel):
+    @field_validator("password", check_fields=False)
+    @classmethod
+    def check_password_length(cls, value: str) -> str:
+        if len(value.encode()) > 72:
+            raise ValueError("Password must be at most 72 bytes")
+        return value
+
+
+class UserCreate(PasswordInput):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(min_length=1, max_length=100)
@@ -24,7 +33,7 @@ class UserCreate(BaseModel):
     captcha_answer: str | None = None
 
 
-class UserLogin(BaseModel):
+class UserLogin(PasswordInput):
     email: EmailStr
     password: str
     captcha_id: str | None = None
