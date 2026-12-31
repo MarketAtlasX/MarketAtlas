@@ -1,15 +1,13 @@
 """Seed the database with real entities (countries + companies) with known coordinates."""
 
 import asyncio
-import os
-import sys
 
-sys.path.insert(0, '.')
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sqlalchemy import select
 
-
+from app.models import event, event_entity, market_price, signal, user  # noqa: F401
 from app.database import AsyncSessionLocal
 from app.models.entity import Entity
+from scripts.seed_frontend_data import countries_data, seed as seed_geography
 
 REAL_ENTITIES = [
     # Countries with lat/lng (capital city coords)
@@ -52,11 +50,17 @@ REAL_ENTITIES = [
 
 
 async def seed():
+    await seed_geography()
+    existing_names = {row["name"] for row in REAL_ENTITIES}
+    country_entities = [
+        dict(name=row["name"], entity_type="country", country_code=row["code"],
+             latitude=row["latitude"], longitude=row["longitude"])
+        for row in countries_data if row["name"] not in existing_names
+    ]
     async with AsyncSessionLocal() as session:
         existing = 0
         created = 0
-        for data in REAL_ENTITIES:
-            from sqlalchemy import select
+        for data in [*REAL_ENTITIES, *country_entities]:
             result = await session.execute(
                 select(Entity).where(Entity.name == data["name"])
             )
