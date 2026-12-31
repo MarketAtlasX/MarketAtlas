@@ -1,4 +1,5 @@
 import secrets
+from urllib.parse import quote
 from pathlib import Path
 
 from pydantic import Field, computed_field, model_validator
@@ -116,13 +117,15 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     # AI / LLM Configuration
     # -------------------------------------------------------------------------
+    openai_model: str = Field(default="gpt-6-luna", alias="OPENAI_MODEL")
+    gemini_model: str = Field(default="gemini-3.6-flash", alias="GEMINI_MODEL")
+    claude_model: str = Field(default="claude-haiku-4-5-20251001", alias="CLAUDE_MODEL")
+    ollama_enabled: bool = Field(default=True, alias="OLLAMA_ENABLED")
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
     claude_api_key: str = Field(default="", alias="CLAUDE_API_KEY")
     perplexity_api_key: str = Field(default="", alias="PERPLEXITY_API_KEY")
     perplexity_model: str = Field(default="sonar-pro", alias="PERPLEXITY_MODEL")
-    assistant_realtime_model: str = Field(default="gpt-realtime-2.1", alias="ASSISTANT_REALTIME_MODEL")
-    assistant_realtime_voice: str = Field(default="marin", alias="ASSISTANT_REALTIME_VOICE")
 
     # -------------------------------------------------------------------------
     # Financial Data API
@@ -212,19 +215,26 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     # Feature Flags
     # -------------------------------------------------------------------------
+    enable_yfinance: bool | None = Field(default=None, alias="ENABLE_YFINANCE")
     enable_workers: bool = Field(default=False, alias="ENABLE_WORKERS")
 
     @model_validator(mode="after")
     def validate_jwt_secret(self) -> "Settings":
         if self.jwt_secret == "change-me-in-production":
             raise ValueError("JWT_SECRET must not use the placeholder value")
-        if self.app_env == "production":
-            if not self.jwt_secret:
-                raise ValueError("APP_ENV=production requires JWT_SECRET to be set")
+        self.app_env = self.app_env.strip().lower()
+        if self.app_env in {"production", "prod"}:
+            self.app_env = "production"
+            if self.api_debug or self.db_echo:
+                raise ValueError("Disable API_DEBUG and DB_ECHO in production")
+            if len(self.jwt_secret.strip()) < 32 or self.jwt_secret.startswith("replace-with"):
+                raise ValueError("Production requires a random JWT_SECRET of at least 32 characters")
         elif not self.jwt_secret:
             # Development-only ephemeral secret so tokens can never use a
             # predictable hardcoded value.
             self.jwt_secret = secrets.token_hex(32)
+        if self.enable_yfinance is None:
+            self.enable_yfinance = self.app_env != "production"
         return self
 
     # -------------------------------------------------------------------------
@@ -235,7 +245,7 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         """Async PostgreSQL connection URL for SQLAlchemy."""
         return (
-            f"{self.db_driver}://{self.db_user}:{self.db_password}"
+            f"{self.db_driver}://{quote(self.db_user, safe='')}:{quote(self.db_password, safe='')}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"
         )
 
@@ -245,7 +255,7 @@ class Settings(BaseSettings):
         """Synchronous PostgreSQL URL for Alembic migrations."""
         sync_driver = self.db_driver.replace("+asyncpg", "")
         return (
-            f"{sync_driver}://{self.db_user}:{self.db_password}"
+            f"{sync_driver}://{quote(self.db_user, safe='')}:{quote(self.db_password, safe='')}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"
         )
 
