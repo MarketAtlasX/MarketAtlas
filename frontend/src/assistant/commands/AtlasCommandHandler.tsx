@@ -37,7 +37,7 @@ const SECTOR_TO_SYMBOL: Record<string, string> = {
 export function AtlasCommandHandler() {
   const navigate = useNavigate()
   const { selectEntity } = useWorldStore()
-  const { update, setCamera, reset } = useAtlasStore()
+  const { update, reset } = useAtlasStore()
 
   useEffect(
     () =>
@@ -188,7 +188,7 @@ export function AtlasCommandHandler() {
             break
           }
           case 'OPEN_MARKET': {
-            const symbol = String(payload.symbol ?? '').toUpperCase()
+            const symbol = String(payload.symbol ?? payload.index ?? payload.commodity ?? payload.currency ?? '').toUpperCase()
             const symbols = String(payload.symbols ?? '').split(',').map(value => value.trim().toUpperCase()).filter(Boolean)
             const sector = String(payload.sector ?? '').toLowerCase()
             const target = COMPANY_TO_SYMBOL[symbol] ?? SECTOR_TO_SYMBOL[sector] ?? symbols[0]
@@ -218,7 +218,7 @@ export function AtlasCommandHandler() {
           }
         }
       }),
-    [navigate, selectEntity, update, reset, setCamera],
+    [navigate, selectEntity, update, reset],
   )
 
   return null
