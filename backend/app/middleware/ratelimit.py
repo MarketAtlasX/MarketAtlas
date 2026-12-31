@@ -26,6 +26,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self._next_sweep = 0.0
         self._buckets: dict[str, list[float]] = defaultdict(list)
 
     async def dispatch(self, request: Request, call_next):
@@ -36,6 +37,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         now = time.monotonic()
         cutoff = now - self.window_seconds
 
+        if now >= self._next_sweep:
+            self._next_sweep = now + self.window_seconds
+            for ip, times in list(self._buckets.items()):
+                if not times or times[-1] <= cutoff:
+                    self._buckets.pop(ip, None)
         bucket = self._buckets[client_ip]
         bucket[:] = [t for t in bucket if t > cutoff]
 
@@ -55,9 +61,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _get_client_ip(request: Request) -> str:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
         if request.client:
             return request.client.host or "unknown"
         return "unknown"
