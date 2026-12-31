@@ -4,7 +4,6 @@ import { useAuth } from '../context/AuthContext'
 import { AtlasProvider } from '../stores/AtlasStore'
 import { WorldProvider } from '../stores/WorldStore'
 import { AssistantStateProvider } from '../assistant/state/AssistantStateContext'
-import { VoiceAssistantProvider } from '../assistant/voice/useVoiceAssistant'
 import { AtlasCommandHandler } from '../assistant/commands/AtlasCommandHandler'
 
 /** Full-screen boot splash while the stored session is being validated. */
@@ -34,14 +33,14 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   if (status === 'loading') return <AuthSplash />
   if (status !== 'authenticated') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />
   }
   return <>{children}</>
 }
 
 /**
  * Layout route for every signed-in surface. Scopes the world/assistant
- * providers (WebSocket bootstrap, voice, wake word) to authenticated pages so
+ * providers (WebSocket bootstrap and ATLAS commands) to authenticated pages so
  * public pages never start them.
  */
 export default function ProtectedShell() {
@@ -50,10 +49,8 @@ export default function ProtectedShell() {
       <WorldProvider>
         <AtlasProvider>
           <AssistantStateProvider>
-            <VoiceAssistantProvider>
               <AtlasCommandHandler />
               <Outlet />
-            </VoiceAssistantProvider>
           </AssistantStateProvider>
         </AtlasProvider>
       </WorldProvider>
