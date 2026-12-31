@@ -1,35 +1,15 @@
-import { NavLink, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Globe, TrendingUp, Network, FlaskConical, Database, Radio, Bot, Orbit, Wallet } from 'lucide-react'
 import { useWorldStore } from '../../stores/WorldStore'
-import StatusDot from '../../components/ui/StatusDot'
-import { useAssistantState } from '../../assistant/state/AssistantStateContext'
-import { useVoiceAssistant } from '../../assistant/voice/useVoiceAssistant'
-
 interface RailItem {
   label: string
   icon: React.ReactNode
-  to?: string
-  action?: () => void
-  isAtlas?: boolean
+  to: string
 }
 
 export default function NavigationRail() {
   const { state: worldState, selectEntity } = useWorldStore()
-  const navigate = useNavigate()
-  const { overlayOpen, setOverlayOpen, state: assistantState } = useAssistantState()
-  const { active, wake, start, stop } = useVoiceAssistant()
-  const wakeStandby = !active && wake === 'listening'
-
-  const toggleAtlas = () => {
-    if (!overlayOpen) {
-      setOverlayOpen(true)
-      if (!active) void start()
-    } else {
-      setOverlayOpen(false)
-      if (active) stop()
-    }
-  }
-
+  const { pathname, search } = useLocation()
   const items: RailItem[] = [
     { label: 'WORLD', icon: <Globe size={14} />, to: '/dashboard' },
     { label: 'MARKETS', icon: <TrendingUp size={14} />, to: '/markets' },
@@ -38,17 +18,17 @@ export default function NavigationRail() {
     { label: 'SIMULATOR', icon: <FlaskConical size={14} />, to: '/simulator' },
     { label: 'MEMORY', icon: <Database size={14} />, to: '/memory' },
     { label: 'PROFILE', icon: <Wallet size={14} />, to: '/profile' },
-    { label: 'AGENTS', icon: <Bot size={14} />, action: () => navigate('/dashboard?tab=agents') },
-    { label: 'ATLAS', icon: <Orbit size={14} />, action: toggleAtlas, isAtlas: true },
+    { label: 'AGENTS', icon: <Bot size={14} />, to: '/dashboard?tab=agents' },
+    { label: 'ATLAS', icon: <Orbit size={14} />, to: '/atlas' },
   ]
 
   const analyzing = worldState.agents.filter(a => a.state === 'analyzing').length
 
   return (
-    <nav className="relative z-30 w-16 shrink-0 flex flex-col items-center gap-1 py-3 border-r border-[var(--line)] bg-[var(--bg-raised)] pointer-events-auto">
+    <nav className="relative z-30 w-16 overflow-y-auto shrink-0 flex flex-col items-center gap-1 py-3 border-r border-[var(--line)] bg-[var(--bg-raised)] pointer-events-auto">
       {items.map(item => {
-        const isAtlasActive = item.isAtlas && (overlayOpen || active)
-
+        const tab = new URLSearchParams(search).get('tab')
+        const isActive = item.to === (pathname === '/dashboard' && (tab === 'events' || tab === 'agents') ? pathname + '?tab=' + tab : pathname)
         const inner = (
           <>
             <span className="relative">
@@ -59,47 +39,21 @@ export default function NavigationRail() {
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--accent)]" />
                 </span>
               )}
-              {item.isAtlas && active && (
-                <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--positive)] opacity-70 pulse-dot" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--positive)]" />
-                </span>
-              )}
-              {item.isAtlas && !active && wakeStandby && (
-                <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--accent)] opacity-50 pulse-dot" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--accent)]" />
-                </span>
-              )}
             </span>
             <span className="text-[8px] font-medium tracking-[0.14em]">{item.label}</span>
           </>
         )
 
         const baseCls =
-          'w-14 h-11 flex flex-col items-center justify-center gap-1 border border-transparent transition-colors'
+          'shrink-0 w-14 h-11 flex flex-col items-center justify-center gap-1 border border-transparent transition-colors'
 
-        if (item.action) {
-          const activeCls = isAtlasActive
-            ? 'text-[var(--accent)] border-[rgba(56,232,255,0.35)] bg-[rgba(56,232,255,0.1)] shadow-[0_0_12px_rgba(56,232,255,0.15)]'
-            : 'text-[var(--text-lo)] hover:text-[var(--text-hi)] hover:bg-[rgba(97,199,182,0.08)] hover:border-[rgba(97,199,182,0.2)]'
-          return (
-            <button
-              key={item.label}
-              className={`${baseCls} ${activeCls}`}
-              onClick={item.action}
-              title={item.label}
-            >
-              {inner}
-            </button>
-          )
-        }
         return (
-          <NavLink
+          <Link
             key={item.label}
-            to={item.to!}
+            to={item.to}
+            aria-current={isActive ? 'page' : undefined}
             title={item.label}
-            className={({ isActive }) =>
+            className={
               `${baseCls} ${
                 isActive
                   ? 'text-[var(--accent)] border-[rgba(97,199,182,0.28)] bg-[rgba(97,199,182,0.1)]'
@@ -108,7 +62,7 @@ export default function NavigationRail() {
             }
           >
             {inner}
-          </NavLink>
+          </Link>
         )
       })}
 
