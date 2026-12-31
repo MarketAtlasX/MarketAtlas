@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => {
       target: 'http://localhost:8006',
       changeOrigin: true,
     },
-    '/api/graph': {
+    '^/api/graph(/|$)': {
       target: 'http://localhost:8005',
       changeOrigin: true,
     },
@@ -39,10 +39,6 @@ export default defineConfig(({ mode }) => {
     },
     '/ws/graph': {
       target: 'ws://localhost:8005',
-      ws: true,
-    },
-    '/ws/simulation': {
-      target: 'ws://localhost:8007',
       ws: true,
     },
     '/ws': {
