@@ -14,10 +14,17 @@ class GraphEngineClient:
     def __init__(self, base_url: str = "") -> None:
         self._base_url = (base_url or settings.graph_engine_url).rstrip("/")
 
+    def _client(self, timeout: float) -> httpx.AsyncClient:
+        if self._base_url == "embedded":
+            from graph_engine.main import app
+            return httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://graph", timeout=timeout)
+        return httpx.AsyncClient(base_url=self._base_url, timeout=timeout)
+
     async def _get(self, path: str, params: dict[str, Any] | None = None, timeout: float = 10.0) -> dict[str, Any] | None:
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.get(f"{self._base_url}{path}", params=params)
+            async with self._client(timeout) as client:
+                resp = await client.get(path, params=params)
             resp.raise_for_status()
             return resp.json()
         except httpx.TimeoutException:
