@@ -6,9 +6,6 @@ MEMORY_DIR = Path(__file__).resolve().parent.parent.parent.parent / "memory_stor
 
 
 class LongTermMemory:
-    def __init__(self):
-        MEMORY_DIR.mkdir(exist_ok=True)
-
     def _user_path(self, user_id: str) -> Path:
         return MEMORY_DIR / f"{user_id}.json"
 
@@ -25,6 +22,7 @@ class LongTermMemory:
     def set(self, user_id: str, key: str, value: Any):
         path = self._user_path(user_id)
         try:
+            MEMORY_DIR.mkdir(exist_ok=True)
             if path.exists():
                 data = json.loads(path.read_text(encoding="utf-8"))
             else:
