@@ -166,13 +166,15 @@ export default function PredictionSpace({
       const company = resolveCompanyLocation(clean)
       if (company) {
         intelligenceBus.emit('STOCK_SELECTED', { ticker: clean, company })
-      } else {
-        intelligenceBus.emit('TICKER_REQUESTED', { ticker: clean })
       }
 
       try {
         const result = await fetchPrediction(clean)
         if (gen !== abortRef.current) return
+        if (result.data_status && result.data_status !== 'provider-backed') {
+          setError('No supported forecast is available for this ticker.')
+          return
+        }
         setPrediction(result)
         onPredictionLoaded?.(clean, result)
 
