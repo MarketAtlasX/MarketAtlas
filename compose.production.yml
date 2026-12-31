@@ -1,0 +1,121 @@
+name: marketatlas
+x-runtime: &runtime
+  image: marketatlas:${RELEASE:-local}
+  build: .
+  init: true
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+x-db: &db
+  DB_USER: atlas
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+  DB_HOST: postgres
+  DB_NAME: marketatlas
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+
+x-services: &services
+  <<: *db
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+  ENABLE_WORKERS: "true"
+  ENABLE_YFINANCE: "${ENABLE_YFINANCE:-false}"
+  AUTH_CAPTCHA_ENABLED: "true"
+  SIMULATOR_URL: http://simulator:8007
+  GRAPH_ENGINE_URL: http://graph:8005
+  WORLD_STATE_URL: http://world:8006
+  ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY:-}
+
+x-dependencies: &dependencies
+  postgres: {condition: service_healthy}
+  redis: {condition: service_healthy}
+  migrate: {condition: service_completed_successfully}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: marketatlas
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atlas", "-d", "marketatlas"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *runtime
+    restart: "no"
+    environment: *db
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["sh", "-ec", "alembic upgrade head && python seed_real.py"]
+  simulator:
+    <<: *runtime
+    command: ["uvicorn", "simulator.main:app", "--host", "0.0.0.0", "--port", "8007", "--no-access-log"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8007/api/simulation/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  graph:
+    <<: *runtime
+    command: ["uvicorn", "graph_engine.main:app", "--host", "0.0.0.0", "--port", "8005", "--no-access-log"]
+  world:
+    <<: *runtime
+    command: ["uvicorn", "world_state.server:app", "--host", "0.0.0.0", "--port", "8006", "--no-access-log"]
+  web:
+    <<: *runtime
+    depends_on:
+      <<: *dependencies
+      simulator: {condition: service_healthy}
+      graph: {condition: service_started}
+      world: {condition: service_started}
+    environment:
+      <<: *services
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost:8000}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+      CLAUDE_API_KEY: ${CLAUDE_API_KEY:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-haiku-4-5-20251001}
+      MEMORY_URL: ${MEMORY_URL:-http://localhost:8010}
+    ports: ["127.0.0.1:${APP_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/readyz',timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 45s
+  worker:
+    <<: *runtime
+    depends_on: *dependencies
+    environment: *services
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--concurrency=2", "--loglevel=INFO"]
+  beat:
+    <<: *runtime
+    depends_on: *dependencies
+    environment: *services
+    command: ["celery", "-A", "app.workers.celery_app", "beat", "--schedule=/tmp/beat", "--loglevel=INFO"]
+
+volumes:
+  postgres-data:
+  redis-data:
