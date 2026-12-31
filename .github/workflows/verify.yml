@@ -1,0 +1,61 @@
+name: Verify MarketAtlas
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: marketatlas_test
+          POSTGRES_PASSWORD: isolated-tests
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 4s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/runtime.txt
+      - name: Test and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test -- --maxWorkers=2
+          npm run build
+          npm audit --audit-level=high
+      - name: Test backend on isolated database
+        working-directory: backend
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PASSWORD: isolated-tests
+          DB_NAME: marketatlas_test
+          OLLAMA_ENABLED: "false"
+        run: |
+          python -m pip install -r runtime.txt pytest==9.0.3 pytest-asyncio==1.4.0
+          python -m pip check
+          python -m pytest -q --tb=short
+      - name: Build and start production stack
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export DB_PASSWORD="$(openssl rand -hex 24)"
+          docker compose -f compose.production.yml config -q
+          docker compose -f compose.production.yml build web
+          docker compose -f compose.production.yml up -d --no-build --wait --wait-timeout 180
+          curl --fail --silent http://127.0.0.1:8000/readyz
+          curl --fail --silent http://127.0.0.1:8000/dashboard | grep -q 'id="root"'
+          curl --fail --silent http://127.0.0.1:8000/api/assistant/capabilities | grep -q 'structured_agent'
+          curl --fail --silent http://127.0.0.1:8000/api/auth/captcha > /dev/null
+          docker compose -f compose.production.yml exec -T worker celery -A app.workers.celery_app inspect ping --timeout 10
