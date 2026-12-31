@@ -1,4 +1,4 @@
-export type LiveEventType = 'conflict' | 'election' | 'sanction' | 'trade' | 'diplomatic' | 'military' | 'economic' | 'natural' | 'market'
+export type LiveEventType = 'geopolitical' | 'other' | 'conflict' | 'election' | 'sanction' | 'trade' | 'diplomatic' | 'military' | 'economic' | 'natural' | 'market'
 
 /**
  * Where an event entered the store, so the UI can distinguish genuinely live
@@ -13,6 +13,7 @@ export interface LiveEvent {
   country: string
   type: LiveEventType
   severity: number
+  headlineSource?: string
   /** Backend-provided coordinates, or `null` when the source omitted them. */
   lat: number | null
   lng: number | null
