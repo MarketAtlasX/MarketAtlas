@@ -120,12 +120,12 @@ export default function MemoryPage() {
 
   return (
     <div className="h-full flex flex-col p-4 gap-3 overflow-hidden bg-command">
-      <div className="shrink-0 flex items-end justify-between gap-4">
+      <div className="shrink-0 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-lg font-semibold tracking-wide text-[var(--text-hi)]">WORLD MEMORY</h1>
-          <p className="text-[10px] font-mono text-[var(--text-mid)]">SEARCHABLE INTELLIGENCE ARCHIVE · HISTORICAL ANALOGUES</p>
+          <p className="text-[10px] font-mono text-[var(--text-mid)]">HISTORICAL EXAMPLES · ILLUSTRATIVE SCORES AND MARKET MOVES</p>
         </div>
-        <div className="flex items-center gap-2 rounded-lg border border-[var(--line-strong)] bg-[rgba(6,12,18,0.8)] px-3 py-2 w-96 focus-within:border-[rgba(56,232,255,0.5)] transition-colors">
+        <div className="flex items-center gap-2 rounded-lg border border-[var(--line-strong)] bg-[rgba(6,12,18,0.8)] px-3 py-2 w-full sm:w-96 focus-within:border-[rgba(56,232,255,0.5)] transition-colors">
           <Search size={14} className="text-[var(--text-lo)]" />
           <input
             value={query}
