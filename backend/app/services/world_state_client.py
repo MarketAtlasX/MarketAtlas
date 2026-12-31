@@ -7,7 +7,9 @@ forecasts. Follows the same pattern as market_agents_client.py and kg_service.py
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -29,12 +31,38 @@ class WorldStateClient:
         self._base_url = (base_url or settings.world_state_url).rstrip("/")
         self._headers = {"X-World-State-Key": settings.world_state_api_key}
 
+        self._refresh_lock = asyncio.Lock()
+        self._refresh_at = 0.0
+
+    async def _reader(self, timeout: float) -> httpx.AsyncClient:
+        if self._base_url != "embedded":
+            return httpx.AsyncClient(base_url=self._base_url, timeout=timeout)
+
+        from sqlalchemy import text
+        from app.database import AsyncSessionLocal
+        from world_state import server
+
+        # Rebuild a bounded window from persisted events on cold starts.
+        async with self._refresh_lock:
+            if time.monotonic() >= self._refresh_at:
+                async with AsyncSessionLocal() as db:
+                    events = (await db.execute(text(
+                        "SELECT id,title,description FROM events ORDER BY event_date DESC,id DESC LIMIT 50"
+                    ))).all()
+                server.registry = server.StateRegistry()
+                for event in reversed(events):
+                    server.ingest_event({"id": str(event.id), "title": event.title,
+                                         "content": event.description})
+                self._refresh_at = time.monotonic() + 300
+        return httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),
+                                 base_url="http://world", timeout=timeout)
+
     # ── GET helpers ─────────────────────────────────────────────────────
 
     async def _get(self, path: str, timeout: float = 10.0) -> dict[str, Any] | None:
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.get(f"{self._base_url}{path}", headers=self._headers)
+            async with await self._reader(timeout) as client:
+                resp = await client.get(path, headers=self._headers)
             resp.raise_for_status()
             return resp.json()
         except httpx.TimeoutException:
