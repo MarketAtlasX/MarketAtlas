@@ -18,6 +18,8 @@ export type TimelineStatus = 'LIVE' | 'STALE' | 'RESOLVED' | 'UPDATED' | 'SIMULA
 export const LIVE_STALE_AFTER_MS = 30 * 60 * 1000
 
 export const TYPE_TONE: Record<LiveEventType, TimelineTone> = {
+  geopolitical: 'accent',
+  other: 'neutral',
   conflict: 'critical',
   military: 'critical',
   sanction: 'warning',
