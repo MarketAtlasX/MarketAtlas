@@ -107,7 +107,7 @@ export async function fetchQuotes(): Promise<MarketQuote[]> {
   try {
     await getHealth()
     const res = await fetch('/api/market-prices?limit=20', {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(15000),
     })
     if (!res.ok) throw new Error('API error')
     const data = await res.json()
@@ -130,6 +130,7 @@ export async function fetchQuotes(): Promise<MarketQuote[]> {
   } catch {
     // Always return seed data as fallback so the UI is never empty.
     // When the backend is live, the cache is populated with real data.
+    if (import.meta.env.PROD) return []
     const fallback = SEED_QUOTES.map(quote => ({ ...quote, status: 'simulated' as const }))
     quoteCache = { data: fallback, ts: Date.now() }
     return fallback
@@ -141,13 +142,14 @@ export async function fetchSectors(): Promise<SectorSnapshot[]> {
 
   try {
     const res = await fetch('/api/market-data/sectors', {
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(15000),
     })
     if (!res.ok) throw new Error('API error')
     const data = await res.json()
 
     if (data.fallback) {
-      const fallback = SEED_SECTORS.map(sector => ({ ...sector, status: 'simulated' as const }))
+      if (import.meta.env.PROD) return []
+    const fallback = SEED_SECTORS.map(sector => ({ ...sector, status: 'simulated' as const }))
       sectorCache = { data: fallback, ts: Date.now() }
       return fallback
     }
@@ -165,6 +167,7 @@ export async function fetchSectors(): Promise<SectorSnapshot[]> {
     sectorCache = { data: available, ts: Date.now() }
     return sectorCache.data
   } catch {
+    if (import.meta.env.PROD) return []
     const fallback = SEED_SECTORS.map(sector => ({ ...sector, status: 'simulated' as const }))
     sectorCache = { data: fallback, ts: Date.now() }
     return fallback
@@ -183,17 +186,17 @@ export async function fetchMarketObservation(symbol: string, signal?: AbortSigna
     const response = await fetch(`/api/market-data/quote/${encodeURIComponent(clean)}`, { signal })
     if (response.ok) {
       const data = await response.json() as Record<string, unknown>
-      if (data && data.status === 'provider-backed' && typeof data.price === 'number') {
+      if (data && data.status === 'provider-backed' && typeof data.price === 'number' && Number.isFinite(data.price) && data.price > 0) {
         return {
           symbol: clean,
           assetType: 'equity',
           price: data.price,
           change: typeof data.change === 'number' ? data.change : null,
           changePercent: typeof data.change_percent === 'number' ? data.change_percent : null,
-          currency: typeof data.currency === 'string' ? data.currency : 'USD',
+          currency: typeof data.currency === 'string' ? data.currency : null,
           timestamp: typeof data.timestamp === 'string' ? data.timestamp : null,
-          provider: typeof data.provider === 'string' ? data.provider : 'yfinance',
-          freshness: String(data.freshness ?? 'current'),
+          provider: typeof data.provider === 'string' ? data.provider : null,
+          freshness: String(data.freshness ?? 'unknown'),
           status: 'provider-backed',
         }
       }
@@ -202,30 +205,13 @@ export async function fetchMarketObservation(symbol: string, signal?: AbortSigna
     // network or abort
   }
 
-  // Fallback to seed quote so UI is populated with meaningful market indicators
-  const seed = SEED_QUOTES.find(q => q.symbol === clean)
-  if (seed) {
-    return {
-      symbol: clean,
-      assetType: 'equity',
-      price: seed.price,
-      change: (seed.price * seed.changePct) / 100,
-      changePercent: seed.changePct,
-      currency: 'USD',
-      timestamp: seed.timestamp,
-      provider: 'simulated-feed',
-      freshness: 'simulated',
-      status: 'simulated',
-    }
-  }
-
   return {
     symbol: clean,
     assetType: 'equity',
     price: null,
     change: null,
     changePercent: null,
-    currency: 'USD',
+    currency: null,
     timestamp: null,
     provider: null,
     freshness: 'unknown',
