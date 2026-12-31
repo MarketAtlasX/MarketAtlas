@@ -86,7 +86,7 @@ function SourceRow({ source }: { source: ObservationSource }) {
         <span>{source.provider?.trim() || UNAVAILABLE}</span>
         <span>{published ?? 'TIMESTAMP UNAVAILABLE'}</span>
       </div>
-      {source.url && (
+      {source.url && /^https?:\/\//i.test(source.url) && (
         <a
           href={source.url}
           target="_blank"
@@ -335,7 +335,7 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
             <p className="text-[10px] text-[var(--text-lo)] leading-relaxed">
               SELECT AN EVENT OR ENTITY ON THE GLOBE
               <br />
-              TO INSPECT ITS CANONICAL EVIDENCE
+              TO SEE ITS SOURCES AND MARKET LINKS
             </p>
           </div>
         )}
@@ -363,8 +363,8 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
           <>
             {/* ── Status / freshness / provider ─────────────────────────── */}
             <Panel
-              title={selection ?? observation.query ?? 'EVIDENCE'}
-              right={<EvidenceStatusBadge status={observation.status} />}
+              title={selection && selection === observation.event?.title ? 'Report details' : selection ?? observation.query ?? 'Evidence'}
+              right={<EvidenceStatusBadge className="shrink-0 whitespace-nowrap" status={observation.status} />}
               glow={observation.status === 'live' ? 'positive' : observation.status === 'degraded' || observation.status === 'stale' ? 'warning' : undefined}
               corners
             >
@@ -404,7 +404,7 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
                   <p className="text-[11px] leading-snug text-[var(--text-hi)]">
                     {String(observation.event.title ?? observation.event.headline ?? UNAVAILABLE)}
                   </p>
-                  {typeof observation.event.description === 'string' && observation.event.description.trim() && (
+                  {typeof observation.event.description === 'string' && observation.event.description.trim() && observation.event.description.trim() !== observation.event.title && (
                     <p className="text-[10px] leading-snug text-[var(--text-mid)]">{observation.event.description}</p>
                   )}
                   <Field label="TYPE" value={typeof observation.event.event_type === 'string' ? observation.event.event_type.toUpperCase() : null} />
@@ -506,6 +506,9 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
             <Panel title={`Markets · ${(observation.market_observations ?? []).length}`}>
               {(observation.market_observations ?? []).length > 0 ? (
                 <div className="space-y-2">
+                  <p className="text-[11px] leading-relaxed text-[var(--text-mid)]">
+                    Quotes give market context. Check the causal chain for recorded links to this event.
+                  </p>
                   {(observation.market_observations ?? []).map(item => (
                     <MarketObservationRow key={item.symbol} item={item} onSelectEntity={onSelectEntity} />
                   ))}
