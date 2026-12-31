@@ -17,7 +17,11 @@ import time
 import uuid
 from dataclasses import dataclass
 
+from sqlalchemy import text
+
 from app.cache import cache
+from app.config import settings
+from app.database import AsyncSessionLocal
 
 CAPTCHA_TTL_SECONDS = 300
 
@@ -75,6 +79,15 @@ async def _fallback_take(captcha_id: str) -> str | None:
 
 
 async def _store_answer(captcha_id: str, answer: str) -> None:
+    if settings.db_host.endswith(".pooler.supabase.com"):
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("DELETE FROM challenges WHERE expires_at <= now()"))
+            await db.execute(text(
+                "INSERT INTO challenges(id,answer,expires_at) "
+                "VALUES (:id,:answer,now()+interval '5 minutes')"
+            ), {"id": captcha_id, "answer": answer})
+            await db.commit()
+        return
     stored = await cache.set(f"{_KEY_PREFIX}{captcha_id}", answer, ttl=CAPTCHA_TTL_SECONDS)
     if not stored:
         await _fallback_put(captcha_id, answer)
@@ -82,6 +95,13 @@ async def _store_answer(captcha_id: str, answer: str) -> None:
 
 async def _take_answer(captcha_id: str) -> str | None:
     """Fetch and delete the stored answer — every captcha is single-use."""
+    if settings.db_host.endswith(".pooler.supabase.com"):
+        async with AsyncSessionLocal() as db:
+            answer = await db.scalar(text(
+                "DELETE FROM challenges WHERE id=:id AND expires_at>now() RETURNING answer"
+            ), {"id": captcha_id})
+            await db.commit()
+            return answer
     key = f"{_KEY_PREFIX}{captcha_id}"
     stored = await cache.get(key)
     if stored is not None:
