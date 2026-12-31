@@ -609,9 +609,56 @@ def build_workflow() -> StateGraph:
 graph = build_workflow()
 
 
+async def _headline_reply(query: str, conversation_id: str, user_id: str) -> ChatResponse:
+    """Answer from stored sources only when generative analysis is unavailable."""
+    import re
+    from sqlalchemy import select
+    from app.database import AsyncSessionLocal
+    from app.models.event import Event
+    from app.services.chat_history import persist_turn
+
+    generic = set("show me what is are on the a an of in from around about for today latest "
+                  "news events recent updates headlines world globe current happening tell "
+                  "please give report reports any there has happened this week".split())
+    terms = set(re.findall(r"[^\W_]+", query.casefold())) - generic
+    async with AsyncSessionLocal() as db:
+        rows = (await db.scalars(
+            select(Event).where(Event.source_url.startswith("https://"))
+            .order_by(Event.event_date.desc(), Event.id.desc()).limit(100)
+        )).all()
+
+    def score(row):
+        return len(terms.intersection(re.findall(r"[^\W_]+", row.title.casefold())))
+
+    matches = sorted((r for r in rows if not terms or score(r)), key=score, reverse=True)[:5]
+    limitation = "ATLAS can search stored headlines here. AI analysis is unavailable."
+    lines = [limitation]
+    if matches:
+        lines.append("Matching headlines" if terms else "Latest stored headlines")
+        lines.extend(f"{r.event_date:%Y-%m-%d} · {r.title}" for r in matches)
+    else:
+        lines.append("No matching headlines found. Try a country name or ask for recent events.")
+    sources = [r.source_url for r in matches]
+    content = "\n".join(lines)
+    await persist_turn(conversation_id, user_id, "user", query, intent="NEWS")
+    await persist_turn(conversation_id, user_id, "assistant", content, sources=sources)
+    return ChatResponse(
+        conversation_id=conversation_id, query=query, response=content,
+        intent=IntentType.NEWS, agents_used=["Headline search"], sources=sources,
+        confidence=0, data_status="partial" if matches else "unavailable",
+        limitations=[limitation],
+    )
+
+
 async def run_chat(query: str, conversation_id: str = None, user_id: str = "default") -> ChatResponse:
     if not conversation_id:
         conversation_id = str(uuid.uuid4())
+
+    from app.config import settings
+    from ..llm.provider import MockLLM, get_llm
+
+    if settings.app_env == "production" and isinstance(get_llm(), MockLLM):
+        return await _headline_reply(query, conversation_id, user_id)
 
     # Knowledge-base seeding downloads the embedding model on first run, so
     # run it in the background instead of blocking this request.
