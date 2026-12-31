@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.services.auth_service import decode_access_token
+from app.services.socket_auth import authenticate_socket
 from app.services.event_broadcaster import get_broadcaster
 
 logger = logging.getLogger(__name__)
@@ -21,24 +20,12 @@ logger = logging.getLogger(__name__)
 ws_router = APIRouter()
 
 
-async def _authenticate(websocket: WebSocket) -> Optional[int]:
-    token = websocket.query_params.get("token", "")
-    if token:
-        return decode_access_token(token)
-    auth_header = websocket.headers.get("authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        return decode_access_token(auth_header[7:])
-    return None
-
-
 @ws_router.websocket("/ws/simulation")
 async def simulation_ws(websocket: WebSocket) -> None:
-    user_id = await _authenticate(websocket)
+    user_id = await authenticate_socket(websocket)
     if user_id is None:
-        await websocket.close(code=4401, reason="Unauthorized")
         return
 
-    await websocket.accept()
     broadcaster = get_broadcaster()
     channel = f"simulation:{user_id}"
     queue: asyncio.Queue = broadcaster.subscribe(channel)
