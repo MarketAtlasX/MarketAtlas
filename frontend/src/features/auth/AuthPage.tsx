@@ -65,7 +65,7 @@ export default function AuthPage({ mode }: AuthPageProps) {
     'w-full rounded border border-[var(--line)] bg-[rgba(6,12,18,0.72)] py-2.5 pl-9 pr-3 text-[13px] text-[var(--text-hi)] transition-colors placeholder:text-[var(--text-lo)] focus:border-[rgba(56,232,255,0.45)]'
 
   return (
-    <div className="min-h-screen w-full bg-command flex items-center justify-center px-4 py-10 overflow-y-auto">
+    <div className="h-dvh w-full bg-command flex items-center-safe justify-center px-4 py-10 overflow-y-auto">
       <div className="w-full max-w-md">
         {/* Brand */}
         <div className="mb-8 flex flex-col items-center gap-3">
