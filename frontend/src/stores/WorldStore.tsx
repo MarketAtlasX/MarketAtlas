@@ -194,7 +194,7 @@ export function WorldProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    const publicWeb = import.meta.env.MODE === 'publicweb'
+    const publicWeb = ['publicweb', 'hosted'].includes(import.meta.env.MODE)
     const timeout = window.setTimeout(() => controller.abort(), publicWeb ? 13000 : 4000)
     const load = () => {
 
