@@ -1,3 +1,4 @@
+import { mapEventType, normalizeSeverity } from '../services/eventType'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { events } from '../data/events'
 import { worldStates } from '../data/worldState'
@@ -73,6 +74,8 @@ function computeWorldRisk(risk: RiskUpdate[]): WorldRisk {
 interface ApiEvent {
   id?: number | string
   title?: string
+  source?: string
+  metadata?: { raw_event_id?: number }
   description?: string
   event_type?: string
   sub_type?: string
@@ -85,26 +88,6 @@ interface ApiEvent {
   lng?: number | null
   country_code?: string | null
   country?: string | null
-}
-
-function normalizeEventType(value: string | undefined): LiveEvent['type'] {
-  const type = value?.toLowerCase()
-  if (type === 'conflict' || type === 'election' || type === 'sanction' || type === 'trade' || type === 'diplomatic' || type === 'military' || type === 'economic' || type === 'natural' || type === 'market') {
-    return type
-  }
-  return 'economic'
-}
-
-function normalizeSeverity(value: number | string | undefined): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(1, Math.min(10, Math.round(value)))
-  if (typeof value === 'string') {
-    const levels: Record<string, number> = { low: 2, medium: 5, high: 8, critical: 10 }
-    const label = levels[value.toLowerCase()]
-    if (label !== undefined) return label
-    const parsed = Number(value)
-    if (Number.isFinite(parsed)) return Math.max(1, Math.min(10, Math.round(parsed)))
-  }
-  return null
 }
 
 function normalizeCoord(value: number | null | undefined): number | null {
@@ -143,8 +126,9 @@ function mapApiEvent(event: ApiEvent): LiveEvent | null {
     title,
     countryCode,
     country,
-    type: normalizeEventType(event.sub_type ?? event.event_type),
+    type: mapEventType(event.sub_type, event.event_type),
     severity,
+    headlineSource: event.metadata?.raw_event_id && severity === 5 ? event.source : undefined,
     lat: normalizeCoord(event.lat),
     lng: normalizeCoord(event.lng),
     timestamp,
@@ -261,7 +245,7 @@ export function WorldProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const pushEvent = useCallback((e: LiveEvent) => {
-    setState(s => ({ ...s, events: [e, ...s.events].slice(0, MAX_EVENTS), dataMode: 'live', updatedAt: e.timestamp }))
+    setState(s => ({ ...s, events: [e, ...s.events.filter(item => item.provenance === 'live' && item.id !== e.id)].slice(0, MAX_EVENTS), dataMode: 'live', updatedAt: e.timestamp }))
   }, [])
 
   const setEventStatus = useCallback((id: string, status: string) => {
@@ -279,12 +263,12 @@ export function WorldProvider({ children }: { children: ReactNode }) {
   const pushRisk = useCallback((r: RiskUpdate) => {
     setState(s => {
       const next = [r, ...s.riskUpdates.filter(x => x.entity !== r.entity)].slice(0, 10)
-      return { ...s, riskUpdates: next, worldRisk: computeWorldRisk(next), dataMode: 'live', updatedAt: r.timestamp }
+      return { ...s, riskUpdates: next, worldRisk: computeWorldRisk(next), updatedAt: r.timestamp }
     })
   }, [])
 
   const pushForecast = useCallback((f: WorldStoreState['forecast']) => {
-    setState(s => ({ ...s, forecast: f, dataMode: 'live', updatedAt: new Date().toISOString() }))
+    setState(s => ({ ...s, forecast: f, updatedAt: new Date().toISOString() }))
   }, [])
 
   const selectEntity = useCallback((entity: string | null) => {
