@@ -185,14 +185,14 @@ export default function LiveEventsTab({ onSelectEvent, evidence, selectedEvent, 
 
   return (
     <div className="h-full flex gap-2 overflow-x-auto relative" data-testid="live-event-timeline">
-      <span className="absolute right-1 top-0 z-10 text-[8px] font-mono tracking-wider text-[var(--warning)]">
+      <span className="sr-only">
         {state.dataMode.toUpperCase()} · {state.updatedAt ? new Date(state.updatedAt).toLocaleTimeString() : 'NO LIVE UPDATE'}
       </span>
       {events.map(e => {
         const status = eventStatus(e, now)
         const location = eventLocation(e)
         const age = formatEventAge(e.timestamp, now)
-        const clickable = Boolean(location)
+        const clickable = Boolean(location || (onSelectEvent && e.provenance === 'live'))
         const focused = Boolean(selectedEvent) && selectedEvent === e.title
         return (
           <div key={e.id} className="flex-shrink-0 w-64 flex flex-col">
@@ -205,7 +205,7 @@ export default function LiveEventsTab({ onSelectEvent, evidence, selectedEvent, 
               data-timestamp={e.timestamp}
               disabled={!clickable}
               onClick={() => handleSelect(e)}
-              title={clickable ? `Focus ${location} · ${e.timestamp}` : 'No backend location provided'}
+              title={location ? `Focus ${location} · ${e.timestamp}` : 'View report without a map location'}
               className={`stream-in w-full rounded border bg-[rgba(11,22,33,0.55)] p-2.5 flex flex-col justify-between text-left transition-colors ${
                 clickable ? 'border-[var(--line)] hover:border-[rgba(56,232,255,0.45)] cursor-pointer' : 'border-[var(--line)] opacity-70 cursor-not-allowed'
               } ${focused ? 'border-[rgba(56,232,255,0.45)]' : ''}`}
@@ -213,18 +213,18 @@ export default function LiveEventsTab({ onSelectEvent, evidence, selectedEvent, 
               <div className="flex items-center gap-1.5 mb-1.5">
                 <Badge tone={TYPE_TONE[e.type]}>{e.type.toUpperCase()}</Badge>
                 <span className="ml-auto inline-flex items-center gap-1">
-                  <StatusDot tone={severityTone(e.severity)} pulse={e.severity >= 7 && status === 'LIVE'} />
+                  {!e.headlineSource && <StatusDot tone={severityTone(e.severity)} pulse={e.severity >= 7 && status === 'LIVE'} />}
                   <Badge tone={statusTone(status)}>{status}</Badge>
                 </span>
               </div>
-              <p className="text-[11px] leading-snug text-[var(--text-hi)] line-clamp-3">{e.title}</p>
+              <p className="text-xs leading-snug text-[var(--text-hi)] line-clamp-3">{e.title}</p>
               <div className="flex items-center justify-between mt-2 gap-2">
                 <span className="text-[9px] font-mono text-[var(--text-lo)] uppercase tracking-wider truncate">
                   {location ?? 'LOCATION UNAVAILABLE'}
                   {age ? ` · ${age}` : ''}
                 </span>
-                <span className="text-[9px] font-mono shrink-0" style={{ color: e.severity >= 7 ? 'var(--critical)' : 'var(--warning)' }}>
-                  SEV {e.severity}/10
+                <span className="max-w-[48%] truncate text-[9px] font-mono shrink-0" style={{ color: e.headlineSource ? 'var(--text-mid)' : e.severity >= 7 ? 'var(--critical)' : 'var(--warning)' }}>
+                  {e.headlineSource ?? `SEV ${e.severity}/10`}
                 </span>
               </div>
             </button>
