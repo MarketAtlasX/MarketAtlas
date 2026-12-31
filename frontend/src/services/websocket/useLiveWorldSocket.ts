@@ -160,7 +160,7 @@ export function useLiveWorldSocket(options: UseLiveWorldSocketOptions = {}) {
   const seenEventsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    if (import.meta.env.MODE === 'publicweb') return
+    if (['publicweb', 'hosted'].includes(import.meta.env.MODE)) return
     const sockets: WebSocket[] = []
     let disposed = false
 
