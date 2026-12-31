@@ -1,7 +1,8 @@
+import { mapEventType, normalizeSeverity } from '../eventType'
 import { useEffect, useRef } from 'react'
 import { useWorldStore } from '../../stores/WorldStore'
 import { countryName } from '../../stores/WorldStore'
-import type { LiveEvent, LiveEventType } from '../../types'
+import type { LiveEvent } from '../../types'
 
 interface InboundMessage {
   type?: string
@@ -13,6 +14,7 @@ interface InboundMessage {
   expected_return?: number
   confidence?: number
   source?: string
+  from_headline?: boolean
   target?: string
   influence?: number
   timestamp?: string
@@ -51,59 +53,6 @@ const RECONNECT_BASE_MS = 5000
 /** Bounded dedup memory so long sessions cannot grow without limit. */
 const SEEN_EVENT_CAP = 500
 
-/**
- * Backend event vocabulary → the frontend `LiveEventType` union. Mirrors the
- * REST normalization in `WorldStore.mapApiEvent` (unknown → 'economic'); no
- * value outside the existing union is ever produced.
- */
-const EVENT_TYPE_MAP: Record<string, LiveEventType> = {
-  conflict: 'conflict',
-  military_conflict: 'military',
-  military: 'military',
-  sanction: 'sanction',
-  election: 'election',
-  trade_policy: 'trade',
-  trade: 'trade',
-  diplomatic: 'diplomatic',
-  diplomatic_tension: 'diplomatic',
-  geopolitical: 'diplomatic',
-  economic_data: 'economic',
-  economic: 'economic',
-  corporate: 'economic',
-  regulatory: 'economic',
-  regulatory_change: 'economic',
-  natural_disaster: 'natural',
-  natural: 'natural',
-  market_moving: 'market',
-  market_move: 'market',
-  market: 'market',
-  other: 'economic',
-}
-
-const SEVERITY_LABELS: Record<string, number> = { low: 2, medium: 5, high: 8, critical: 10 }
-
-function normalizeSeverity(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return Math.max(1, Math.min(10, Math.round(value)))
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase()
-    if (trimmed in SEVERITY_LABELS) return SEVERITY_LABELS[trimmed]
-    if (trimmed) {
-      const parsed = Number(trimmed)
-      if (Number.isFinite(parsed)) return Math.max(1, Math.min(10, Math.round(parsed)))
-    }
-  }
-  return null
-}
-
-function mapEventType(subType: unknown, eventType: unknown): LiveEventType {
-  const fromSub = typeof subType === 'string' ? EVENT_TYPE_MAP[subType.trim().toLowerCase()] : undefined
-  if (fromSub) return fromSub
-  const fromEvent = typeof eventType === 'string' ? EVENT_TYPE_MAP[eventType.trim().toLowerCase()] : undefined
-  return fromEvent ?? 'economic'
-}
-
 function nonEmpty(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
@@ -122,7 +71,7 @@ export interface ParsedLiveEvent {
 /**
  * Strictly validate and map one backend event envelope into the canonical
  * `LiveEvent` shape. Returns `null` for anything the backend did not fully
- * describe — missing id/title/severity, missing coordinates, or a missing /
+ * describe — missing id/title/severity, incomplete location without provenance, or a missing /
  * unparseable timestamp are dropped rather than filled with invented values.
  */
 export function parseLiveEventEnvelope(envelope: InboundMessage): ParsedLiveEvent | null {
@@ -144,7 +93,8 @@ export function parseLiveEventEnvelope(envelope: InboundMessage): ParsedLiveEven
   // placed on the globe with invented positions.
   const lat = typeof payload.lat === 'number' && Number.isFinite(payload.lat) ? payload.lat : null
   const lng = typeof payload.lng === 'number' && Number.isFinite(payload.lng) ? payload.lng : null
-  if (lat === null || lng === null) return null
+  const headlineSource = payload.from_headline === true ? nonEmpty(payload.source) ?? undefined : undefined
+  if ((lat === null || lng === null) && !headlineSource) return null
 
   const timestamp = [payload.event_date, payload.first_seen_at, envelope.timestamp, payload.timestamp]
     .map(value => nonEmpty(value))
@@ -162,6 +112,7 @@ export function parseLiveEventEnvelope(envelope: InboundMessage): ParsedLiveEven
     country: countryCode ? countryName(countryCode) : '',
     type: mapEventType(payload.sub_type, payload.event_type),
     severity,
+    headlineSource,
     lat,
     lng,
     timestamp,
@@ -264,6 +215,14 @@ export function useLiveWorldSocket(options: UseLiveWorldSocketOptions = {}) {
         }
         sockets.push(ws)
         ws.onopen = () => {
+          if (disposed) {
+            try {
+              ws.close()
+            } catch {
+              /* already closed */
+            }
+            return
+          }
           attempts = 0
           onOpen(ws)
         }
@@ -339,7 +298,7 @@ export function useLiveWorldSocket(options: UseLiveWorldSocketOptions = {}) {
     )
 
     try {
-      attachWithRetry(
+      if (!import.meta.env.PROD || import.meta.env.VITE_GRAPH_WS === 'true') attachWithRetry(
         '/ws/graph',
         () => {},
         raw => {
@@ -375,6 +334,9 @@ export function useLiveWorldSocket(options: UseLiveWorldSocketOptions = {}) {
       retryTimers.forEach(timer => window.clearTimeout(timer))
       retryTimers.clear()
       sockets.forEach(ws => {
+        // Closing a socket that is still connecting logs a browser error.
+        // The onopen handler closes it once the handshake finishes instead.
+        if (ws.readyState === WebSocket.CONNECTING) return
         try {
           ws.close()
         } catch {
