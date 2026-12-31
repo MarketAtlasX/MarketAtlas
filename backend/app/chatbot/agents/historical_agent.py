@@ -7,6 +7,7 @@ empirical precedent and historical events database.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -60,7 +61,7 @@ class HistoricalAgent:
         # 1. Gather historical data from all available repository sources
         historical_events_data = await self._gather_historical_events(target, event_id=event_id)
         market_history_data = await self._gather_market_history(target, ticker=ticker, entity_id=entity_id)
-        rag_context = retrieve_context(target, limit=4)
+        rag_context = await asyncio.to_thread(retrieve_context, target, limit=4)
 
         # 2. Build system and user prompt with strict empirical instructions
         system_prompt = f"""You are the MarketAtlas Historical Analysis Agent.
@@ -111,11 +112,12 @@ Produce a detailed historical analysis in valid JSON matching this schema:
 Return ONLY valid JSON:"""
 
         try:
-            raw_response = self.llm.generate(
-                user_prompt,
-                system_prompt=system_prompt,
-                temperature=0.2,
-                history=ctx.get("conversation_history"),
+            raw_response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.llm.generate, user_prompt, system_prompt=system_prompt,
+                    temperature=0.2, history=ctx.get("conversation_history"),
+                ),
+                timeout=15,
             )
             parsed_output = self._parse_llm_json(raw_response, target, ticker)
             return parsed_output
@@ -195,7 +197,7 @@ Return ONLY valid JSON:"""
         try:
             history = await self.financial_service.get_price_history(target_ticker, interval="daily", outputsize="compact")
             if history and len(history) >= 10:
-                recent_prices = [float(p["close"]) for p in history[-30:]]
+                recent_prices = [float(p["close"]) for p in reversed(history[:30])]
                 first_p = recent_prices[0]
                 last_p = recent_prices[-1]
                 pct_change = ((last_p - first_p) / first_p) * 100
@@ -312,7 +314,7 @@ Return ONLY valid JSON:"""
 
         return HistoricalAgentOutput(
             agent="HistoricalAgent",
-            status=AgentStatus.DEGRADED if error_msg else AgentStatus.SUCCESS,
+            status=AgentStatus.DEGRADED,
             target=target,
             analysis=analysis_text,
             patterns=[
