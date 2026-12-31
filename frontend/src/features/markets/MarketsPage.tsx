@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowDown, TrendingUp, ChevronRight, Search, Activity } from 'lucide-react'
-import { useWorldStore } from '../../stores/WorldStore'
+import { Link } from 'react-router-dom'
 import { type PredictionResult } from '../../api/client'
 import { fetchPrediction } from '../prediction-space/predictionApi'
-import ForecastChart, { generateSymbolData } from './ForecastChart'
+import ForecastChart from './ForecastChart'
 import Panel from '../../components/ui/Panel'
 import ProgressBar from '../../components/ui/ProgressBar'
 import Badge from '../../components/ui/Badge'
 import { fetchCanonicalCausalSubgraph, type CanonicalCausalSubgraph } from '../prediction-space/causalGraphApi'
 import { fetchMarketHistory, fetchMarketObservation, type MarketHistoryObservation, type MarketObservation } from '../../api/marketDataApi'
 
-const WATCHLIST = ['NVDA', 'TSMC', 'XOM', 'SHEL', 'AAPL', 'GC']
+const WATCHLIST = ['NVDA', 'TSM', 'XOM', 'SHEL', 'AAPL', 'GLD']
 
 const SECTOR_TO_SYMBOL: Record<string, string> = {
   semiconductors: 'NVDA',
@@ -80,7 +80,6 @@ function CausalChain({ symbol }: { symbol: string }) {
 }
 
 export default function MarketsPage() {
-  const { state } = useWorldStore()
   const [searchParams] = useSearchParams()
   const requestedSymbol = useMemo(() => {
     const raw = (searchParams.get('symbol') ?? '').toUpperCase().replace(/[^A-Z0-9.]/g, '')
@@ -118,6 +117,10 @@ export default function MarketsPage() {
     fetchPrediction(symbol)
       .then(result => {
         if (active) {
+          if (result.data_status && result.data_status !== 'provider-backed') {
+            setPredictionState('error')
+            return
+          }
           setPrediction(result)
           setPredictionState('ready')
         }
@@ -139,43 +142,11 @@ export default function MarketsPage() {
     return () => controller.abort()
   }, [symbol])
 
-  // Use backend market history when available, otherwise generate synthetic data
-  const generatedData = useMemo(() => generateSymbolData(symbol), [symbol])
-  const history = useMemo(() => {
-    const backendHistory = (marketHistory?.history ?? []).slice().reverse().map(row => row.close)
-    return backendHistory.length > 0 ? backendHistory : generatedData.history
-  }, [marketHistory, generatedData])
-  const forecastBull = useMemo(() => {
-    if ((marketHistory?.history?.length ?? 0) > 0 && history.length > 0) {
-      const last = history[history.length - 1]
-      const genLast = generatedData.history[generatedData.history.length - 1] || last
-      const ratio = last / genLast
-      return generatedData.bull.map(v => v * ratio)
-    }
-    return generatedData.bull
-  }, [marketHistory, history, generatedData])
-
-  const forecastBase = useMemo(() => {
-    if ((marketHistory?.history?.length ?? 0) > 0 && history.length > 0) {
-      const last = history[history.length - 1]
-      const genLast = generatedData.history[generatedData.history.length - 1] || last
-      const ratio = last / genLast
-      return generatedData.base.map(v => v * ratio)
-    }
-    return generatedData.base
-  }, [marketHistory, history, generatedData])
-
-  const forecastBear = useMemo(() => {
-    if ((marketHistory?.history?.length ?? 0) > 0 && history.length > 0) {
-      const last = history[history.length - 1]
-      const genLast = generatedData.history[generatedData.history.length - 1] || last
-      const ratio = last / genLast
-      return generatedData.bear.map(v => v * ratio)
-    }
-    return generatedData.bear
-  }, [marketHistory, history, generatedData])
-  const price = marketObservation.price ?? generatedData.price
-  const signal = state.signals.find(s => s.symbol === symbol)
+  const history = useMemo(() => (marketHistory?.history ?? [])
+    .filter(row => row.date && Number.isFinite(row.close) && row.close > 0)
+    .sort((a, b) => a.date.localeCompare(b.date)), [marketHistory])
+  const price = marketObservation.price
+  const priceLabel = price == null ? 'Unavailable' : [price.toFixed(2), marketObservation.currency].filter(Boolean).join(' ')
   const directionLabel = prediction?.direction ?? null
 
   return (
@@ -189,11 +160,11 @@ export default function MarketsPage() {
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-hi)]">Markets</h1>
           <p className="text-[11px] text-[var(--text-mid)] mt-1">Cross-asset outlook, geopolitical exposure and scenario risk</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {searchOpen ? (
             <form
               onSubmit={e => { e.preventDefault(); handleSearchSubmit() }}
-              className="hidden sm:flex items-center gap-2 border border-[rgba(56,232,255,0.4)] bg-[var(--bg-raised)] px-3 py-1.5 text-[11px]"
+              className="flex items-center gap-2 border border-[rgba(56,232,255,0.4)] bg-[var(--bg-raised)] px-3 py-1.5 text-[11px]"
             >
               <Search size={13} className="text-[var(--accent)] shrink-0" />
               <input
@@ -213,11 +184,11 @@ export default function MarketsPage() {
           ) : (
             <button
               onClick={() => { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 50) }}
-              className="hidden sm:flex items-center gap-2 border border-[var(--line)] bg-[var(--bg-raised)] px-3 py-2 text-[11px] text-[var(--text-lo)] hover:border-[rgba(56,232,255,0.3)] hover:text-[var(--text-mid)] transition-colors cursor-pointer"
+              className="flex items-center gap-2 border border-[var(--line)] bg-[var(--bg-raised)] px-3 py-2 text-[11px] text-[var(--text-lo)] hover:border-[rgba(56,232,255,0.3)] hover:text-[var(--text-mid)] transition-colors cursor-pointer"
             >
               <Search size={13} />
               <span>Search any ticker</span>
-              <span className="ml-4 font-mono text-[9px]">/</span>
+
             </button>
           )}
           <div className="flex gap-1 border-l border-[var(--line)] pl-2 flex-wrap">
@@ -249,9 +220,9 @@ export default function MarketsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px border border-[var(--line)] bg-[var(--line)]">
         {[
           ['Risk regime', prediction?.direction ?? 'UNAVAILABLE', prediction?.direction === 'BEARISH' ? 'var(--critical)' : prediction ? 'var(--accent)' : 'var(--text-lo)'],
-          ['Last price', price == null ? 'UNAVAILABLE' : `$${price.toFixed(2)}${marketObservation.currency && marketObservation.currency !== 'USD' ? ` ${marketObservation.currency}` : ''}`, 'var(--text-hi)'],
+          ['Last price', priceLabel, 'var(--text-hi)'],
           ['Observed move', marketObservation.changePercent == null ? 'UNAVAILABLE' : `${marketObservation.changePercent >= 0 ? '+' : ''}${marketObservation.changePercent.toFixed(2)}%`, marketObservation.changePercent != null && marketObservation.changePercent >= 0 ? 'var(--positive)' : 'var(--critical)'],
-          ['Horizon', prediction?.time_horizon ?? '30-DAY', 'var(--text-mid)'],
+          ['Horizon', prediction?.time_horizon ?? 'UNAVAILABLE', 'var(--text-mid)'],
         ].map(([label, value, color]) => (
           <div key={label} className="bg-[var(--bg-raised)] px-4 py-3">
             <div className="text-[9px] font-mono uppercase tracking-[0.14em] text-[var(--text-lo)]">{label}</div>
@@ -262,9 +233,9 @@ export default function MarketsPage() {
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 shrink-0">
         <Panel
-          title={`${symbol} · ${prediction ? directionLabel : 'FORECAST'}`}
+          title={`${symbol} · CLOSING PRICES`}
           right={
-            signal && directionLabel ? (
+            directionLabel ? (
               <Badge tone={prediction?.direction === 'BEARISH' ? 'critical' : 'positive'}>
                 {prediction?.direction === 'BEARISH' ? <ArrowDown size={10} /> : <TrendingUp size={10} />}
                 {directionLabel}
@@ -274,11 +245,11 @@ export default function MarketsPage() {
           className="xl:col-span-2 flex flex-col min-h-[420px]"
         >
           <div className="flex items-baseline gap-2 mb-1">
-            <span className="font-mono text-3xl font-semibold text-[var(--text-hi)]">{price == null ? 'UNAVAILABLE' : `$${price.toFixed(2)}${marketObservation.currency && marketObservation.currency !== 'USD' ? ` ${marketObservation.currency}` : ''}`}</span>
-            <span className="font-mono text-[11px] text-[var(--text-lo)]">{marketObservation.provider ?? (marketObservation.status === 'unavailable' ? 'SIMULATED' : 'NO PROVIDER')} · {marketObservation.timestamp ?? new Date().toISOString().split('T')[0]}</span>
+            <span className="font-mono text-3xl font-semibold text-[var(--text-hi)]">{priceLabel}</span>
+            <span className="font-mono text-[11px] text-[var(--text-lo)]">{marketObservation.provider ?? 'No quote'} · {marketObservation.timestamp ?? 'Time unknown'}</span>
           </div>
           <div className="flex-1 min-h-0">
-            {history.length > 0 ? <ForecastChart symbol={symbol} history={history} bull={forecastBull} base={forecastBase} bear={forecastBear} /> : <div className="flex h-full items-center justify-center text-xs text-[var(--text-lo)]">Historical market data unavailable.</div>}
+            {history.length > 0 ? <ForecastChart symbol={symbol} history={history.map(row => row.close)} dates={history.map(row => row.date)} bull={[]} base={[]} bear={[]} /> : <div className="flex h-full items-center justify-center text-xs text-[var(--text-lo)]">{marketHistory ? 'Historical market data unavailable.' : 'Loading price history…'}</div>}
           </div>
         </Panel>
 
@@ -286,7 +257,7 @@ export default function MarketsPage() {
           <MarketStats observation={marketObservation} prediction={prediction} />
           <Panel title="ANALYST OUTLOOK" corners>
             {predictionState === 'loading' && <p className="text-xs text-[var(--text-mid)]">Running historical and geopolitical agents...</p>}
-            {predictionState === 'error' && <p className="text-xs text-[var(--critical)]">Prediction service unavailable. Check backend and agent health.</p>}
+            {predictionState === 'error' && <p className="text-xs text-[var(--critical)]">No supported forecast is available for this symbol.</p>}
             {prediction && (
               <div className="space-y-3">
                 <p className="text-xs leading-relaxed text-[var(--text-mid)]">{prediction.prediction}</p>
@@ -307,9 +278,9 @@ export default function MarketsPage() {
 
       <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--line)]">
         <span className="panel-title flex items-center gap-1">
-          <ChevronRight size={11} /> CAUSAL CHAIN — WHY IS THIS MOVING
+          <ChevronRight size={11} /> Recorded links
         </span>
-        <span className="text-[9px] font-mono text-[var(--text-lo)]">HOVER THE GRAPH → OPEN REASONING GRAPH IN /GRAPH</span>
+        <Link to="/graph" className="text-xs text-[var(--accent)]">Open graph</Link>
       </div>
       <CausalChain symbol={symbol} />
     </div>
