@@ -4,7 +4,6 @@ import { AuthProvider } from '../context/AuthContext'
 import { WorldProvider } from '../stores/WorldStore'
 import { AtlasProvider } from '../stores/AtlasStore'
 import { AssistantStateProvider } from '../assistant/state/AssistantStateContext'
-import { VoiceAssistantProvider } from '../assistant/voice/useVoiceAssistant'
 
 export function withProviders(ui: ReactNode, initialEntries?: string[]): ReactNode {
   return (
@@ -13,7 +12,7 @@ export function withProviders(ui: ReactNode, initialEntries?: string[]): ReactNo
         <WorldProvider>
           <AtlasProvider>
             <AssistantStateProvider>
-              <VoiceAssistantProvider>{ui}</VoiceAssistantProvider>
+              {ui}
             </AssistantStateProvider>
           </AtlasProvider>
         </WorldProvider>
