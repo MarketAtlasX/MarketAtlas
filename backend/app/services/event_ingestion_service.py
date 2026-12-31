@@ -7,7 +7,8 @@ and auto-triggers the AI analysis pipeline for each new event.
 
 import asyncio
 import logging
-from datetime import datetime
+import re
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +32,7 @@ KEYWORD_MAP: dict[str, list[str]] = {
     "military_conflict": ["conflict", "war", "attack", "strike", "military", "invasion", "missile", "drone", "bomb", "troop", "rebel"],
     "diplomatic": ["diplomat", "treaty", "summit", "negotiation", "alliance", "pact", "ambassador"],
     "economic_data": ["gdp", "inflation", "unemployment", "rate hike", "rate cut", "gdp growth", "inflation rate"],
-    "regulatory": ["regulation", "compliance", "antitrust", "investigation", "fine", "lawsuit", "regulator", "sec"],
+    "regulatory": ["regulation", "regulatory", "compliance", "antitrust", "investigation", "fine", "lawsuit", "regulator", "sec"],
     "natural_disaster": ["earthquake", "hurricane", "flood", "wildfire", "pandemic", "drought", "tsunami"],
 }
 
@@ -39,7 +40,7 @@ KEYWORD_MAP: dict[str, list[str]] = {
 def _classify_event(title: str, content: Optional[str]) -> str:
     text = (title + " " + (content or "")).lower()
     for event_type, keywords in KEYWORD_MAP.items():
-        if any(kw in text for kw in keywords):
+        if any(re.search(rf"(?<!\w){re.escape(kw)}(?:s|ed|ing)?(?!\w)", text) for kw in keywords):
             return event_type
     return "other"
 
@@ -47,9 +48,11 @@ def _classify_event(title: str, content: Optional[str]) -> str:
 def _parse_date(date_str: Optional[str]) -> Optional[datetime]:
     if not date_str:
         return None
-    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%a, %d %b %Y %H:%M:%S %z"):
+    for fmt in ("%Y%m%dT%H%M%S%z", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%a, %d %b %Y %H:%M:%S %z"):
         try:
             d = datetime.strptime(date_str.replace("Z", "+0000"), fmt)
+            if d.tzinfo:
+                d = d.astimezone(timezone.utc)
             return d.replace(tzinfo=None)
         except (ValueError, TypeError):
             continue
