@@ -256,9 +256,9 @@ class EventAlertRepository(BaseRepository[EventAlert]):
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
-    async def mark_read(self, alert_id: str) -> None:
+    async def mark_read(self, alert_id: str, user_id: int) -> None:
         alert = await self.get_by_id(alert_id)
-        if alert:
+        if alert and alert.user_id == user_id:
             alert.is_read = True
             self.session.add(alert)
 
