@@ -2,6 +2,7 @@ import logging
 from decimal import Decimal
 from typing import Optional
 
+from app.config import settings
 from app.core.enums import SignalType
 from app.geopolitical.pipeline import run_pipeline as unified_run_pipeline
 from app.schemas.signal import SignalCreate
@@ -25,7 +26,7 @@ def _get_market_snapshot(
             return agent.snapshot()
         except ImportError:
             pass
-    elif ticker_symbol:
+    elif ticker_symbol and settings.enable_yfinance:
         try:
             from market_agents.market_data.market_data_agent import (
                 MarketDataAgent,  # type: ignore[import-untyped]
