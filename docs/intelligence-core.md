@@ -1,22 +1,15 @@
 # MarketAtlas — ATLAS Intelligence & the World Core
 
-> *How a spoken question becomes a living globe scene — the end-to-end intelligence pipeline of MarketAtlas.*
-
-ATLAS is the voice-first general intelligence at the heart of MarketAtlas. It
-hears natural language, decides whether the question is about markets or about
-the world in general, produces an answer with any LLM provider, and — when the
-answer touches geography, trade, risk, or conflict — returns a structured
-**`VisualizationIntent`** that drives the frontend's **World Intelligence Core**.
-
-This document walks the whole path, layer by layer.
-
----
+ATLAS accepts typed questions and commands. A local planner handles navigation
+and evidence summaries. When configured, the structured provider can choose
+from approved workspace tools. Globe actions share the same selection state
+as the evidence panel.
 
 ## 1. The Layers
 
 | Layer | Where it lives | Responsibility |
 |-------|---------------|----------------|
-| **Voice** | `frontend/src/assistant/voice` | OpenAI Realtime WebRTC or browser speech; wakes the brain |
+| **Input** | `frontend/src/assistant/ui` | Typed commands and evidence questions |
 | **Brain** | `frontend/src/assistant/brain` | Routes to the backend; answers offline if needed |
 | **Backend Workflow** | `backend/app/chatbot/workflow` | LangGraph orchestrates intent routing → agents → response |
 | **Visualization** | `backend/app/chatbot/atlas` | Query → `VisualizationIntent` (mirrored offline in the frontend) |
@@ -243,4 +236,4 @@ A tiny component that owns a GSAP tween on `camera.position` and re-aims
 4. **Shaders that never NaN** — the particle shader guards zero-length focus so
    idle modes render cleanly on every GPU.
 5. **Camera as a consequence** — the camera is derived from the intent, never
-   hand-positioned, so voice and UI clicks share one choreography.
+   hand-positioned, so typed commands and clicks use the same camera controls.
