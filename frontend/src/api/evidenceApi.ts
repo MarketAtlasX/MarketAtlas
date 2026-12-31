@@ -99,6 +99,7 @@ export interface EvidenceObservation {
 }
 
 export interface EvidenceQueryParams {
+  eventId?: string
   /** Free-text query — usually the selected globe entity. */
   query?: string
   /** Optional asset ticker. */
@@ -144,7 +145,7 @@ export function affectedAssetEntity(asset: AffectedAsset | null | undefined): st
   return name || null
 }
 
-export function buildEvidenceSearchParams(params: Pick<EvidenceQueryParams, 'query' | 'ticker' | 'countryCode'>): string {
+export function buildEvidenceSearchParams(params: Pick<EvidenceQueryParams, 'query' | 'ticker' | 'countryCode' | 'eventId'>): string {
   const search = new URLSearchParams()
   const query = params.query?.trim()
   const ticker = params.ticker?.trim()
@@ -152,6 +153,7 @@ export function buildEvidenceSearchParams(params: Pick<EvidenceQueryParams, 'que
   if (query) search.set('query', query)
   if (ticker) search.set('ticker', ticker.toUpperCase())
   if (countryCode) search.set('countryCode', countryCode)
+  if (params.eventId) search.set('eventId', params.eventId)
   return search.toString()
 }
 
