@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -24,7 +25,10 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except ValueError:
+        return False
 
 
 def create_access_token(user_id: int) -> str:
@@ -94,7 +98,7 @@ async def get_current_user(
         select(User).where(User.api_key.is_not(None), User.is_active)
     )
     for user in result.scalars():
-        if verify_api_key(token, user.api_key):
+        if await asyncio.to_thread(verify_api_key, token, user.api_key):
             return user
 
     raise HTTPException(
@@ -128,7 +132,7 @@ async def get_current_user_optional(
         select(User).where(User.api_key.is_not(None), User.is_active)
     )
     for user in result.scalars():
-        if verify_api_key(token, user.api_key):
+        if await asyncio.to_thread(verify_api_key, token, user.api_key):
             return user
 
     return None
