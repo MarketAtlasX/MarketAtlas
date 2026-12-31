@@ -46,7 +46,7 @@ class LiveEventService:
         self._broadcaster = get_broadcaster()
 
     async def create(self, data: LiveEventCreate) -> LiveEvent:
-        create_data = data.model_dump(exclude_unset=True)
+        create_data = data.model_dump(exclude_none=True)
         if "first_seen_at" not in create_data:
             create_data["first_seen_at"] = datetime.utcnow()
         if "detected_at" not in create_data:
@@ -219,8 +219,8 @@ class LiveEventService:
     async def get_all_alerts(self, user_id: int) -> list[EventAlert]:
         return await self._alert_repo.get_unread_by_user(user_id)
 
-    async def mark_alert_read(self, alert_id: str) -> None:
-        await self._alert_repo.mark_read(alert_id)
+    async def mark_alert_read(self, alert_id: str, user_id: int) -> None:
+        await self._alert_repo.mark_read(alert_id, user_id)
         await self._session.commit()
 
     async def mark_all_alerts_read(self, user_id: int) -> None:
@@ -290,6 +290,7 @@ class LiveEventService:
             "confidence": event.confidence,
             "status": event.status,
             "source": event.source,
+            "from_headline": bool((event.extra_meta or {}).get("raw_event_id")) and event.severity == 5,
             "lat": event.lat,
             "lng": event.lng,
             "country_code": event.country_code,
