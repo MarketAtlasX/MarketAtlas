@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 import httpx
-import yfinance as yf
 
 from app.cache import cache
 from app.config import settings
@@ -111,6 +110,8 @@ async def get_stock_quote(ticker: str) -> Optional[dict[str, Any]]:
     if not settings.enable_yfinance:
         return None
     try:
+        import yfinance as yf
+
         info = await asyncio.wait_for(asyncio.to_thread(lambda: yf.Ticker(ticker).info), 7)
         if info and info.get("regularMarketPrice"):
             result = {
@@ -165,6 +166,8 @@ async def get_company_profile(ticker: str) -> Optional[dict[str, Any]]:
     if not settings.enable_yfinance:
         return None
     try:
+        import yfinance as yf
+
         info = await asyncio.wait_for(asyncio.to_thread(lambda: yf.Ticker(ticker).info), 7)
         if info:
             result = {
@@ -251,6 +254,8 @@ async def get_price_history(ticker: str, interval: str = "daily", outputsize: st
     if not settings.enable_yfinance:
         return None
     try:
+        import yfinance as yf
+
         period = {"daily": "6mo", "weekly": "2y", "monthly": "5y"}.get(interval, "6mo")
         granularity = {"daily": "1d", "weekly": "1wk", "monthly": "1mo"}.get(interval, "1d")
         hist = await asyncio.wait_for(asyncio.to_thread(
