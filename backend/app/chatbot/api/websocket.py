@@ -3,7 +3,9 @@ import logging
 import uuid
 from datetime import datetime
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, WebSocket, WebSocketDisconnect
+
+from app.services.chat_history import authorize_conversation
 
 from ..workflow.graph import run_chat
 
@@ -109,7 +111,6 @@ async def _send_signal_updates(client_id: str, websocket: WebSocket):
 
 
 async def handle_websocket(websocket: WebSocket, authenticated_user_id: int):
-    await websocket.accept()
     client_id = str(uuid.uuid4())
     connected_clients[client_id] = websocket
 
@@ -151,8 +152,14 @@ async def handle_websocket(websocket: WebSocket, authenticated_user_id: int):
                 conversation_id = data.get("conversation_id", str(uuid.uuid4()))
                 stream = data.get("stream", False)
 
-                if not query:
+                if not isinstance(query, str) or not query.strip() or len(query) > 4000:
                     await websocket.send_json({"type": "error", "message": "Empty query"})
+                    continue
+
+                try:
+                    conversation_id = await authorize_conversation(conversation_id, authenticated_user_id, query)
+                except HTTPException as exc:
+                    await websocket.send_json({"type": "error", "message": exc.detail})
                     continue
 
                 if stream:
