@@ -1,5 +1,7 @@
 # MarketAtlas
 
+[Production deployment guide](docs/DEPLOYMENT.md) · [Compose configuration](compose.production.yml) · [Environment template](.env.production.example)
+
 MarketAtlas is a geospatial intelligence workspace that connects geopolitical
 events to the markets and assets they touch. It ingests live events, places them
 on a cinematic globe, composes a single canonical evidence record for the
@@ -17,7 +19,7 @@ than inventing a value.
 
 ## What it is
 
-- **Live event ingestion** — a GDELT DOC 2.0 poller broadcasts new events to the
+- **Live event ingestion** — GDELT, UN News and Federal Reserve polls deliver reports to the
   browser over one WebSocket. Events are strictly validated and deduplicated
   before they reach the globe.
 - **One evidence contract** — `GET /api/v1/live-events/observation` returns a
@@ -51,7 +53,7 @@ Landing → Register/Sign in (captcha) → Dashboard
    no-fabrication guarantee, and the core journey, with CTAs into
    `/register` and `/login`. Signed-in visitors get a direct
    "Open workspace" CTA instead.
-1. **Live Event** — a validated GDELT event appears in the timeline (or the
+1. **Live Event** — a verified feed entry appears in the timeline (or the
    clearly-labelled seeded `SIMULATED` feed when the backend is unreachable).
 2. **Globe** — clicking a located event flies the globe to the backend-provided
    coordinates and commits it as the selection.
@@ -261,8 +263,8 @@ There is exactly one live socket for the core flow: `/ws`.
 - **Backend** — a single broadcaster (`app.state.broadcaster`) fans out per
   channel. It currently publishes `events`, `signals`, `market_prices`,
   `live_events`, `impacts`, and `alerts`, plus a per-user `simulation:<id>`
-  channel behind `/ws/simulation`. Auth-gated realtime at `/ws/chat` requires a
-  `?token=` JWT.
+  channel behind `/ws/simulation`. Both private sockets use an authorization
+  header or a first-message JWT handshake. See the [protocol](docs/DEPLOYMENT.md).
 - **Frontend** — `useLiveWorldSocket` subscribes to `signals`, `events`, `risk`,
   `forecasts`, and `live_events`, and treats every *world* event as untrusted
   input:
@@ -287,7 +289,7 @@ There is exactly one live socket for the core flow: `/ws`.
 
 ## ATLAS evidence grounding
 
-ATLAS is a text/voice assistant whose answers about world state are grounded in
+ATLAS is a typed assistant whose answers about world state are grounded in
 the canonical evidence envelope:
 
 - The frontend context snapshot carries a **deterministic briefing**
@@ -359,87 +361,32 @@ Engineering depth that is actually implemented, not aspirational:
 
 ---
 
-## Demo
+## Deployment
 
-> **Public deployment URL:** _placeholder — not yet deployed._
-> Replace this line with the live URL once the frontend is hosted.
-
-For the final demo, run the **built** frontend rather than the dev server.
-
-```bash
-# 1. Configure
-cp backend/.env.example backend/.env            # DB_*, REDIS_URL, JWT_SECRET, one LLM key
-cp frontend/.env.example frontend/.env.local
-
-# 2. Backend (production, no reload)
-cd backend && ../venv/bin/alembic upgrade head   # creates the users table for auth
-PYTHONPATH="$(pwd):$(dirname "$(pwd)")" \
-  ../venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
-
-# 3. Frontend — build, then serve dist with the /api + /ws proxy
-cd frontend && npm ci && npm run build && npm run preview   # http://localhost:3000
-```
-
-Verify with `curl localhost:8000/health`, open `http://localhost:3000` (the
-landing page), create an account at `/register`, then walk the demo checklist
-(`Live Event → Globe → Evidence → Causal Chain → Markets → ATLAS`).
-
-### Optional: scenario simulator (`/simulator`, port 8007)
-
-The **Scenario Simulator** page talks to the standalone simulator service. It is
-optional — the core event → evidence flow does not need it, and the page shows an
-error state until the service is running.
-
-```bash
-# 1. Install the simulator's dependencies into the shared venv (once)
-venv/bin/python -m pip install -r simulator/requirements.txt
-
-# 2. Run the simulator service on :8007 (from the repository root)
-cd simulator
-PYTHONPATH="$(dirname "$(pwd)")" ../venv/bin/uvicorn simulator.main:app \
-  --host 127.0.0.1 --port 8007
-
-# 3. Verify
-curl localhost:8007/api/simulation/health
-```
-
-The frontend proxies `/api/simulation/*` and `/ws/simulation` to `:8007`
-(`vite.config.ts`), so no frontend change is needed. `./dev.sh` starts the
-simulator automatically when the `simulator/` directory is present.
+Use [the production guide](docs/DEPLOYMENT.md) for the single-origin release.
+The root Compose stack includes migrations, geographic reference data, the
+built frontend, API, database, cache, workers and scenario simulator.
+Typed ATLAS commands and evidence summaries work without model credentials.
+The timeline combines GDELT, UN News and Federal Reserve releases. Reference
+trade routes, military relations and country profiles are static datasets.
+Public market data requires a provider agreement that covers the intended use.
 
 | Guide | Contents |
 |-------|----------|
 | [`docs/DEMO.md`](docs/DEMO.md) | Demo runbook, checklist, live vs simulated components |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Env vars, database & migrations, WebSocket + provider config, graceful degradation |
 
-### Prerequisites
-
-- Python 3.12+, Node.js 20+
-- PostgreSQL 16 and Redis 7 (local, or
-  `docker compose -f backend/docker-compose.yml up -d db redis`)
-- Optional: one LLM provider key so ATLAS answers with a live model
-  (`PERPLEXITY_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or `CLAUDE_API_KEY`)
-- Optional: `ALPHA_VANTAGE_API_KEY` for US quotes (`yfinance` is the free
-  fallback)
-
-Full environment variable reference: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
-and the two `.env.example` files.
-
----
-
 ## Testing & validation
 
-```bash
-# Backend
-cd backend && ../venv/bin/python -m pytest -q        # 147 passed
+Use Node 22 and Python 3.12. Run backend tests on an isolated PostgreSQL server
+with Redis and a disposable `marketatlas_test` database. The suite drops its
+test tables. The [verification workflow](.github/workflows/verify.yml) includes
+the complete setup and a production stack smoke test.
 
-# Frontend
-cd frontend && npx tsc --noEmit                       # clean
-cd frontend && npm test                               # 79 files / 370 tests
-cd frontend && npm run build                          # production bundle
-
-# Repo hygiene
-git diff --check                                      # clean
+```sh
+(cd backend && python -m pip install -r runtime.txt pytest==9.0.3 pytest-asyncio==1.4.0 && python -m pytest -q)
+(cd frontend && npm ci && npm test && npm run build && npm audit)
+git diff --check
 ```
 
 The suites cover the evidence contract and lifecycle, causal-chain rendering,
@@ -455,17 +402,12 @@ contracts.
 Documented, non-blocking limitations (drawn from `docs/DEMO.md` and
 `docs/DEPLOYMENT.md`):
 
-- **No public deployment yet.** The demo runs locally or on infrastructure you
-  provide; the URL above is a placeholder.
-- **Live-event latency.** GDELT is polled every 120 s, so a "live" event can
-  take up to two minutes to appear.
+- **Live-event latency.** GDELT is polled every two minutes. Upstream delays and rate limits can extend this interval.
 - **Market coverage is provider-bounded.** Alpha Vantage's free tier is
   rate-limited; missing quotes render `UNAVAILABLE` by design rather than being
   backfilled with synthetic data.
 - **Empty causal/market sections for unseeded events.** A persisted live event
   without impact/asset rows honestly shows no causal links and no markets.
-- **Desktop-first layout.** The command center uses a fixed right rail and is
-  not a mobile-first layout.
 - **Optional microservices.** `graph_engine`, `simulator`, `world_state`,
   `memory`, `market_agents`, and `kg-agent` are not required for the core flow;
   their panels degrade when those services are absent.
