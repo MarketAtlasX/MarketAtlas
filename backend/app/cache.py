@@ -49,7 +49,7 @@ class CacheClient:
                 protocol=2,
             )
             await self._redis.ping()
-            logger.info("Redis connected at %s", self._redis_url)
+            logger.info("Redis connected")
         except Exception as e:
             logger.warning("Redis unavailable — caching disabled: %s", e)
             self._redis = None
@@ -57,7 +57,7 @@ class CacheClient:
     async def close(self) -> None:
         """Close the Redis connection pool."""
         if self._redis is not None:
-            await self._redis.close()
+            await self._redis.aclose()
             self._redis = None
 
     async def get(self, key: str) -> Optional[Any]:
