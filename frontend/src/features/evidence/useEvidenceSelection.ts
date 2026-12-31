@@ -4,6 +4,7 @@ import { fetchEvidenceObservation, summarizeEvidence } from '../../api/evidenceA
 import type { EvidenceObservation } from '../../api/evidenceApi'
 
 export interface UseEvidenceSelectionOptions {
+  eventId?: string
   /**
    * Poll interval (ms) used to refresh the current observation in place.
    * `0` disables automatic refresh. Defaults to 20s.
@@ -41,6 +42,8 @@ export function useEvidenceSelection(
   selection: string | null,
   options: UseEvidenceSelectionOptions = {},
 ): EvidenceSelectionHandle {
+  const eventId = options.eventId
+  const previousEvent = useRef<string | undefined>(undefined)
   const refreshIntervalMs = options.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS
   const { state, update } = useAtlasStore()
 
@@ -70,7 +73,7 @@ export function useEvidenceSelection(
         update({ evidence: { ...evidenceRef.current, refreshing: true } })
       }
 
-      fetchEvidenceObservation({ query: key, signal: controller.signal })
+      fetchEvidenceObservation({ query: key, ...(eventId ? { eventId } : {}), signal: controller.signal })
         .then((observation: EvidenceObservation) => {
           if (generation !== generationRef.current || requestId !== requestSeqRef.current) return
           update({
@@ -96,7 +99,7 @@ export function useEvidenceSelection(
           }
         })
     },
-    [update],
+    [update, eventId],
   )
 
   useEffect(() => {
@@ -119,8 +122,9 @@ export function useEvidenceSelection(
     }
 
     // Initial load only when this selection is not already shown.
-    if (evidenceRef.current.selection !== key || evidenceRef.current.status === 'error' || evidenceRef.current.status === 'idle') {
+    if (previousEvent.current !== eventId || evidenceRef.current.selection !== key || evidenceRef.current.status === 'error' || evidenceRef.current.status === 'idle') {
       generationRef.current += 1
+      previousEvent.current = eventId
       runRequest(key, 'initial')
     }
 
@@ -138,7 +142,7 @@ export function useEvidenceSelection(
         timerRef.current = null
       }
     }
-  }, [selection, refreshIntervalMs, runRequest, update])
+  }, [selection, eventId, refreshIntervalMs, runRequest, update])
 
   const refresh = useCallback(() => {
     const key = evidenceRef.current.selection
