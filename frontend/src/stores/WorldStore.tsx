@@ -194,7 +194,9 @@ export function WorldProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    const timeout = window.setTimeout(() => controller.abort(), 4000)
+    const publicWeb = import.meta.env.MODE === 'publicweb'
+    const timeout = window.setTimeout(() => controller.abort(), publicWeb ? 13000 : 4000)
+    const load = () => {
 
     // Bootstrap from the canonical live-event feed, not the raw `/api/events`
     // store: only live events carry the coordinates/country the timeline needs
@@ -218,7 +220,7 @@ export function WorldProvider({ children }: { children: ReactNode }) {
           const socketLive = current.events.filter(event => event.provenance === 'live')
           const seen = new Set<string>()
           const merged: LiveEvent[] = []
-          for (const event of [...socketLive, ...liveEvents]) {
+          for (const event of publicWeb ? liveEvents : [...socketLive, ...liveEvents]) {
             if (seen.has(event.id)) continue
             seen.add(event.id)
             merged.push(event)
@@ -238,7 +240,11 @@ export function WorldProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(timeout)
       })
 
+    }
+    load()
+    const refresh = publicWeb ? window.setInterval(load, 300000) : undefined
     return () => {
+      window.clearInterval(refresh)
       window.clearTimeout(timeout)
       controller.abort()
     }
