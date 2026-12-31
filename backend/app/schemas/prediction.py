@@ -167,6 +167,7 @@ class KeyDriver(BaseModel):
 class FinalPredictionOutput(BaseModel):
     """Structured synthesized output from the Final Prediction Agent."""
 
+    data_status: str = "provider-backed"
     prediction_id: str = Field(default_factory=lambda: str(uuid4()), description="Unique identifier for prediction")
     agent: str = Field(default="FinalPredictionAgent", description="Synthesizing agent")
     target: str = Field(..., description="Target analyzed (entity, ticker, topic, or event)")
@@ -181,8 +182,8 @@ class FinalPredictionOutput(BaseModel):
     key_drivers: list[KeyDriver] = Field(default_factory=list, description="Top positive and negative causal drivers")
     agent_scores: dict[str, float] = Field(default_factory=dict, description="Multi-agent confidence breakdown")
     related_countries: list[str] = Field(default_factory=list, description="Associated geopolitical countries")
-    calibration_score: Optional[float] = Field(default=0.914, description="Model calibration index")
-    brier_score: Optional[float] = Field(default=0.142, description="Brier calibration error score")
+    calibration_score: Optional[float] = Field(default=None, description="Model calibration index")
+    brier_score: Optional[float] = Field(default=None, description="Brier calibration error score")
     supporting_factors: list[str] = Field(default_factory=list, description="Top factors supporting the predicted outcome")
     contradictory_factors: list[str] = Field(default_factory=list, description="Conflicting evidence or contradictory signals reconciled")
     risk_factors: list[str] = Field(default_factory=list, description="Principal downside and volatility risks")
@@ -214,6 +215,7 @@ class PredictionRequest(BaseModel):
 class PredictionResponse(BaseModel):
     """Complete API response for frontend consumption."""
 
+    data_status: str = "provider-backed"
     prediction_id: str = Field(..., description="Unique prediction identifier")
     target: str = Field(..., description="Target analyzed")
     ticker: Optional[str] = Field(None, description="Stock ticker if applicable")
@@ -227,8 +229,8 @@ class PredictionResponse(BaseModel):
     key_drivers: list[KeyDriver] = Field(default_factory=list, description="Top causal drivers")
     agent_scores: dict[str, float] = Field(default_factory=dict, description="Multi-agent confidence breakdown")
     related_countries: list[str] = Field(default_factory=list, description="Associated geopolitical countries")
-    calibration_score: Optional[float] = Field(default=0.914, description="Model calibration index")
-    brier_score: Optional[float] = Field(default=0.142, description="Brier calibration error score")
+    calibration_score: Optional[float] = Field(default=None, description="Model calibration index")
+    brier_score: Optional[float] = Field(default=None, description="Brier calibration error score")
     supporting_factors: list[str] = Field(default_factory=list, description="Supporting factors")
     contradictory_factors: list[str] = Field(default_factory=list, description="Contradictory factors reconciled")
     risk_factors: list[str] = Field(default_factory=list, description="Risk factors")
