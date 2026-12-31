@@ -26,7 +26,7 @@ export default function NavigationRail() {
 
   return (
     <nav className="relative z-30 w-16 overflow-y-auto shrink-0 flex flex-col items-center gap-1 py-3 border-r border-[var(--line)] bg-[var(--bg-raised)] pointer-events-auto">
-      {items.map(item => {
+      {items.filter(item => import.meta.env.MODE !== 'publicweb' || ['WORLD','EVENTS','MEMORY','ATLAS'].includes(item.label)).map(item => {
         const tab = new URLSearchParams(search).get('tab')
         const isActive = item.to === (pathname === '/dashboard' && (tab === 'events' || tab === 'agents') ? pathname + '?tab=' + tab : pathname)
         const inner = (
