@@ -45,6 +45,7 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
   const wsRef = useRef<WebSocket | null>(null)
 
   useEffect(() => {
+    if (import.meta.env.MODE === 'hosted') return
     const ws = createSimulationWebSocket((msg: WSMessage) => {
       if (msg.type === 'progress') {
         setProgress(`Simulating... ${msg.progress}% (T+${msg.horizon_days}d)`)
