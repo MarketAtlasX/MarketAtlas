@@ -13,6 +13,8 @@ const AppLayout = lazy(() => import('./components/AppLayout'))
 const AuthPage = lazy(() => import('./features/auth/AuthPage'))
 const ProtectedShell = lazy(() => import('./auth/ProtectedShell'))
 
+const PublicWorkspace = lazy(() => import('./auth/ProtectedShell').then(m => ({ default: m.WorkspaceProviders })))
+
 export default function App() {
   return (
     <Suspense fallback={<div role="status" className="grid h-dvh place-items-center text-sm text-[var(--text-mid)]">Loading MarketAtlas…</div>}>
@@ -20,7 +22,12 @@ export default function App() {
       {/* Public entryway */}
       <Route path="/" element={<LandingPage />} />
 
-      {/* Public auth pages */}
+      {import.meta.env.MODE === 'publicweb' ? <Route element={<PublicWorkspace />}>
+        <Route path="/dashboard" element={<AppLayout><WorldCommandCenter /></AppLayout>} />
+        <Route path="/atlas" element={<AppLayout><AtlasPage /></AppLayout>} />
+        <Route path="/memory" element={<AppLayout><MemoryPage /></AppLayout>} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Route> : <>
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/register" element={<AuthPage mode="register" />} />
 
@@ -36,6 +43,7 @@ export default function App() {
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
+    </>}
     </Routes>
     </Suspense>
   )
