@@ -1,7 +1,11 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Path, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.entity import Entity
+from app.models.market_price import MarketPrice
 
 from app.database import get_db
 from app.models.user import User
@@ -12,6 +16,36 @@ from app.services.market_data_service import MarketDataService
 from app.services.market_price_service import MarketPriceService, get_market_price_service
 
 router = APIRouter(prefix="/market-prices", tags=["market-prices"])
+
+
+@router.get("")
+async def latest_prices(
+    limit: int = Query(20, ge=1, le=100), db: AsyncSession = Depends(get_db)
+) -> dict:
+    latest = (
+        select(MarketPrice)
+        .distinct(MarketPrice.entity_id)
+        .order_by(MarketPrice.entity_id, MarketPrice.price_date.desc())
+        .subquery()
+    )
+    rows = await db.execute(
+        select(latest, Entity.name, Entity.ticker_symbols)
+        .join(Entity, Entity.id == latest.c.entity_id)
+        .where(Entity.ticker_symbols.is_not(None), Entity.ticker_symbols != "", latest.c.open_price > 0)
+        .order_by(latest.c.price_date.desc(), latest.c.entity_id)
+        .limit(limit)
+    )
+    return {"items": [
+        {
+            "ticker": row.ticker_symbols.split(",")[0].strip(),
+            "entity_name": row.name,
+            "open": float(row.open_price),
+            "close": float(row.close_price),
+            "date": row.price_date,
+            "volume": row.volume,
+        }
+        for row in rows
+    ]}
 
 
 @router.post("", response_model=MarketPriceRead, status_code=201)
