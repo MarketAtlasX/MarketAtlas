@@ -12,6 +12,7 @@ simulator's static betas.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from datetime import datetime, timedelta, timezone
@@ -120,10 +121,19 @@ class SectorDataService:
     async def _compute_snapshot_live(self) -> dict[str, Any]:
         mapping = _parse_sector_map(settings.sector_tickers)
         sectors: dict[str, Any] = {}
-        for sector, tickers in mapping.items():
-            metrics = await self._sector_metrics(tickers)
-            if metrics:
-                sectors[sector] = metrics
+        async def load(sector, tickers):
+            try:
+                metrics = await self._sector_metrics(tickers)
+                if metrics:
+                    sectors[sector] = metrics
+            except Exception:
+                logger.warning("Sector data unavailable for %s", sector)
+
+        try:
+            async with asyncio.timeout(14):
+                await asyncio.gather(*(load(sector, tickers) for sector, tickers in mapping.items()))
+        except TimeoutError:
+            logger.warning("Timed out fetching sector metrics")
         if not sectors:
             return {}
         return {
