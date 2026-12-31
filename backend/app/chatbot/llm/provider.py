@@ -15,7 +15,13 @@ logger = logging.getLogger(__name__)
 
 OPENAI_API_KEY: Optional[str] = None
 CLAUDE_API_KEY: Optional[str] = None
-LLM_MODEL = "gpt-4o-mini"
+def completion_options(limit: int) -> dict:
+    from app.config import settings
+
+    options = {"model": settings.openai_model, "max_completion_tokens": limit}
+    if settings.openai_model.startswith(("gpt-6", "gpt-5.1", "gpt-5.2", "gpt-5.4")):
+        options["reasoning_effort"] = "none"
+    return options
 
 # Process-wide flag: set when MockLLM is used so callers can label responses
 # as simulated instead of presenting fabricated text as real intelligence.
@@ -46,9 +52,8 @@ def _load_keys():
     global OPENAI_API_KEY, CLAUDE_API_KEY
     if OPENAI_API_KEY is not None:
         return
-    import os
-    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY") or ""
-    CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY") or ""
+    OPENAI_API_KEY = _s.openai_api_key if _s else ""
+    CLAUDE_API_KEY = _s.claude_api_key if _s else ""
     if not OPENAI_API_KEY:
         OPENAI_API_KEY = ""
     if not CLAUDE_API_KEY:
@@ -108,7 +113,7 @@ class MarketAtlasLLM(LLMInterface):
         resp = httpx.post(
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
-            json={"model": LLM_MODEL, "messages": messages, "temperature": temperature, "max_tokens": 2000},
+            json={**completion_options(2000), "messages": messages},
             timeout=30,
         )
         resp.raise_for_status()
@@ -122,7 +127,7 @@ class MarketAtlasLLM(LLMInterface):
         ]
         messages.append({"role": "user", "content": prompt})
         payload = {
-            "model": "claude-3-haiku-20240307",
+            "model": _s.claude_model,
             "max_tokens": 2000,
             "messages": messages,
             "temperature": temperature,
@@ -152,7 +157,7 @@ class MarketAtlasLLM(LLMInterface):
             with client.stream(
                 "POST", "https://api.openai.com/v1/chat/completions",
                 headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
-                json={"model": LLM_MODEL, "messages": messages, "temperature": temperature, "max_tokens": 2000, "stream": True},
+                json={**completion_options(2000), "messages": messages, "stream": True},
             ) as resp:
                 for line in resp.iter_lines():
                     if line.startswith("data: ") and line != "data: [DONE]":
@@ -169,7 +174,7 @@ class MarketAtlasLLM(LLMInterface):
         ]
         messages.append({"role": "user", "content": prompt})
         payload = {
-            "model": "claude-3-haiku-20240307",
+            "model": _s.claude_model,
             "max_tokens": 2000,
             "messages": messages,
             "temperature": temperature,
@@ -332,4 +337,7 @@ def get_llm() -> LLMInterface:
             return hybrid
     except Exception:
         pass
+    _load_keys()
+    if not OPENAI_API_KEY and not CLAUDE_API_KEY and _s and not _s.ollama_enabled:
+        return MockLLM()
     return MarketAtlasLLM()
