@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.services.financial_data_service import get_price_history, get_stock_quote
+from app.services.financial_data_service import quote_freshness, get_price_history, get_stock_quote
 from app.services.sector_data_service import SectorDataService
 
 router = APIRouter(prefix="/market-data", tags=["market-data"])
@@ -39,7 +39,7 @@ async def get_market_quote(ticker: str = Path(..., min_length=1, max_length=20))
         "currency": quote.get("currency"),
         "timestamp": quote.get("observed_at"),
         "provider": quote.get("source"),
-        "freshness": "current" if quote.get("observed_at") else "unknown",
+        "freshness": quote_freshness(quote.get("observed_at")),
         "volume": quote.get("volume"),
     }
 
