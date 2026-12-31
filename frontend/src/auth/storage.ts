@@ -44,6 +44,7 @@ export function setToken(token: string, persist = true): void {
 }
 
 export function clearToken(): void {
+  localStorage.removeItem('marketatlas_conversation_id')
   localStorage.removeItem(TOKEN_KEY)
   sessionStorage.removeItem(TOKEN_KEY)
 }
