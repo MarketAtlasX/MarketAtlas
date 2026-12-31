@@ -4,7 +4,9 @@ Provides live stock quotes, fundamentals, and news via Alpha Vantage (US + globa
 with yfinance as a free fallback for non-US markets. Caches results in Redis.
 """
 
+import asyncio
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -12,6 +14,7 @@ import httpx
 import yfinance as yf
 
 from app.cache import cache
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +26,7 @@ def _load_key():
     global ALPHA_VANTAGE_KEY
     if ALPHA_VANTAGE_KEY is not None:
         return
-    import os
-    ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_API_KEY") or ""
+    ALPHA_VANTAGE_KEY = settings.alpha_vantage_api_key
 
 
 def _is_us_ticker(ticker: str) -> bool:
@@ -33,7 +35,7 @@ def _is_us_ticker(ticker: str) -> bool:
 
 
 def _cache_key(prefix: str, key: str) -> str:
-    return f"finsvc:{prefix}:{key.upper()}"
+    return f"finsvc:{int(settings.enable_yfinance)}:{prefix}:{key.upper()}"
 
 
 def _parse_change_percent(value) -> Optional[float]:
@@ -41,7 +43,8 @@ def _parse_change_percent(value) -> Optional[float]:
     if value is None:
         return None
     try:
-        return float(str(value).replace("%", "").strip())
+        number = float(str(value).replace("%", "").strip())
+        return number if math.isfinite(number) else None
     except (TypeError, ValueError):
         return None
 
@@ -52,7 +55,7 @@ async def _av_get(params: dict[str, str], ttl: int = 300) -> Optional[dict[str, 
         return None
     params["apikey"] = ALPHA_VANTAGE_KEY
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.get(ALPHA_VANTAGE_BASE, params=params)
             resp.raise_for_status()
             data = resp.json()
@@ -61,8 +64,23 @@ async def _av_get(params: dict[str, str], ttl: int = 300) -> Optional[dict[str, 
                 return None
             return data
     except Exception as e:
-        logger.warning("Alpha Vantage request failed: %s", e)
+        logger.warning("Alpha Vantage request failed: %s", type(e).__name__)
         return None
+
+
+def quote_freshness(observed_at: str | None) -> str:
+    if not observed_at:
+        return "unknown"
+    try:
+        timestamp = datetime.fromisoformat(observed_at)
+    except (TypeError, ValueError):
+        return "unknown"
+    if timestamp.tzinfo is None:
+        return "stale" if timestamp.date() < datetime.now(timezone.utc).date() else "unknown"
+    age = (datetime.now(timezone.utc) - timestamp).total_seconds()
+    if age < -60:
+        return "unknown"
+    return "current" if age <= 900 else "stale"
 
 
 async def get_stock_quote(ticker: str) -> Optional[dict[str, Any]]:
@@ -71,12 +89,13 @@ async def get_stock_quote(ticker: str) -> Optional[dict[str, Any]]:
         return cached
 
     data = await _av_get({"function": "GLOBAL_QUOTE", "symbol": ticker}, ttl=60)
-    if data and "Global Quote" in data:
-        q = data["Global Quote"]
+    q = (data or {}).get("Global Quote") or {}
+    price = _parse_change_percent(q.get("05. price"))
+    if price and price > 0:
         result = {
             "symbol": q.get("01. symbol", ticker),
-            "price": float(q.get("05. price", 0)),
-            "change": float(q.get("09. change", 0)),
+            "price": price,
+            "change": _parse_change_percent(q.get("09. change")),
             "change_percent": _parse_change_percent(q.get("10. change percent")),
             "currency": None,
             "high": float(q.get("03. high", 0)),
@@ -84,19 +103,20 @@ async def get_stock_quote(ticker: str) -> Optional[dict[str, Any]]:
             "volume": int(float(q.get("06. volume", 0))),
             "previous_close": float(q.get("08. previous close", 0)),
             "source": "alphavantage",
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": q.get("07. latest trading day"),
         }
         await cache.set(_cache_key("quote", ticker), result, ttl=60)
         return result
 
+    if not settings.enable_yfinance:
+        return None
     try:
-        yf_ticker = yf.Ticker(ticker)
-        info = yf_ticker.info
+        info = await asyncio.wait_for(asyncio.to_thread(lambda: yf.Ticker(ticker).info), 7)
         if info and info.get("regularMarketPrice"):
             result = {
                 "symbol": ticker.upper(),
                 "price": float(info.get("regularMarketPrice", 0)),
-                "change": float(info.get("regularMarketChange", 0)),
+                "change": _parse_change_percent(info.get("regularMarketChange")),
                 "change_percent": _parse_change_percent(info.get("regularMarketChangePercent")),
                 "currency": info.get("currency"),
                 "high": float(info.get("regularMarketDayHigh", 0)),
@@ -104,7 +124,8 @@ async def get_stock_quote(ticker: str) -> Optional[dict[str, Any]]:
                 "volume": int(info.get("regularMarketVolume", 0)),
                 "previous_close": float(info.get("regularMarketPreviousClose", 0)),
                 "source": "yfinance",
-                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "observed_at": (datetime.fromtimestamp(info["regularMarketTime"], timezone.utc).isoformat()
+                                if info.get("regularMarketTime") else None),
             }
             await cache.set(_cache_key("quote", ticker), result, ttl=60)
             return result
@@ -141,9 +162,10 @@ async def get_company_profile(ticker: str) -> Optional[dict[str, Any]]:
         await cache.set(_cache_key("profile", ticker), result, ttl=86400)
         return result
 
+    if not settings.enable_yfinance:
+        return None
     try:
-        yf_ticker = yf.Ticker(ticker)
-        info = yf_ticker.info
+        info = await asyncio.wait_for(asyncio.to_thread(lambda: yf.Ticker(ticker).info), 7)
         if info:
             result = {
                 "symbol": ticker.upper(),
@@ -209,7 +231,7 @@ async def get_price_history(ticker: str, interval: str = "daily", outputsize: st
     func = fn.get(interval, "TIME_SERIES_DAILY")
 
     data = await _av_get({"function": func, "symbol": ticker, "outputsize": outputsize}, ttl=3600)
-    ts_key = f"Time Series ({interval.capitalize()})" if interval != "daily" else "Time Series (Daily)"
+    ts_key = {"weekly": "Weekly Time Series", "monthly": "Monthly Time Series"}.get(interval, "Time Series (Daily)")
     if data and ts_key in data:
         series = data[ts_key]
         records = []
@@ -226,12 +248,17 @@ async def get_price_history(ticker: str, interval: str = "daily", outputsize: st
         await cache.set(_cache_key("history", f"{ticker}_{interval}"), records, ttl=3600)
         return records
 
+    if not settings.enable_yfinance:
+        return None
     try:
-        yf_ticker = yf.Ticker(ticker)
-        hist = yf_ticker.history(period="6mo")
+        period = {"daily": "6mo", "weekly": "2y", "monthly": "5y"}.get(interval, "6mo")
+        granularity = {"daily": "1d", "weekly": "1wk", "monthly": "1mo"}.get(interval, "1d")
+        hist = await asyncio.wait_for(asyncio.to_thread(
+            lambda: yf.Ticker(ticker).history(period=period, interval=granularity, timeout=5)
+        ), 8)
         if hist is not None and not hist.empty:
             records = []
-            for idx, row in hist.iterrows():
+            for idx, row in hist.dropna().sort_index(ascending=False).head(100).iterrows():
                 records.append({
                     "date": idx.strftime("%Y-%m-%d"),
                     "open": round(float(row["Open"]), 2),
