@@ -41,8 +41,8 @@ DB_PORT="${DB_PORT:-$(awk -F= '/^DB_PORT=/{print substr($0, index($0, "=") + 1);
 if command -v pg_isready >/dev/null 2>&1 && pg_isready -h "${DB_HOST:-localhost}" -p "${DB_PORT:-5432}" >/dev/null 2>&1; then
   echo "[database] Running migrations..."
   (cd "$ROOT/backend" && "$ROOT/venv/bin/alembic" upgrade head)
-  echo "[database] Seeding sample events..."
-  (cd "$ROOT/backend" && "$ROOT/venv/bin/python" -m app.chatbot.scripts.seed_data)
+  echo "[database] Loading geographic and market reference data..."
+  (cd "$ROOT/backend" && "$ROOT/venv/bin/python" seed_real.py)
 else
   echo "[database] Postgres is unavailable; continuing without migrations or seed data."
 fi
