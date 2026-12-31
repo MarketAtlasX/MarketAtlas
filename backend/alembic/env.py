@@ -65,7 +65,7 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # Use the computed sync URL from settings — avoids fragile manual replacement
-config.set_main_option("sqlalchemy.url", settings.sync_database_url)
+config.set_main_option("sqlalchemy.url", settings.sync_database_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
