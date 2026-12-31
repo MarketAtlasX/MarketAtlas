@@ -204,7 +204,7 @@ export default function WorldCommandCenter() {
 
         <aside className="w-[342px] shrink-0 border-l border-[var(--line)] bg-[rgba(4,8,12,0.7)] backdrop-blur-md flex flex-col overflow-hidden">
           <div className="shrink-0 px-2 pt-2">
-            <Tabs items={railTabs} value={railTab} onChange={v => setRailTab(v as RailTab)} />
+            <Tabs items={import.meta.env.MODE === 'publicweb' ? railTabs.filter(t => t.key === 'evidence') : railTabs} value={railTab} onChange={v => setRailTab(v as RailTab)} />
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto">
             {railTab === 'evidence' && (
