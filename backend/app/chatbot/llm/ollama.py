@@ -16,6 +16,9 @@ class OllamaLLM(LLMInterface):
         self._available = None
 
     def _check_available(self) -> bool:
+        from app.config import settings
+        if not settings.ollama_enabled:
+            return False
         if self._available is not None:
             return self._available
         try:
