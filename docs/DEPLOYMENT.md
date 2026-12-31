@@ -1,5 +1,28 @@
 # Deploy MarketAtlas
 
+## Vercel and Supabase
+
+The [hosted beta](https://marketatlasx.vercel.app) uses the repository root configuration, Python 3.12, and the hosted Vite build. The separate frontend-only configuration omits accounts. Deploy from the root and keep all secrets in production environment variables. The current deployment uses a source upload, so pushing to GitHub alone does not release it.
+
+Set APP_ENV=production, API_DEBUG=false, DB_ECHO=false, ENABLE_YFINANCE=false, OLLAMA_ENABLED=false and a random JWT_SECRET of at least 32 bytes. Use the Supabase session pooler on port 5432 with DB_HOST, DB_USER, DB_PASSWORD and DB_NAME, DB_POOL_SIZE=2 and DB_MAX_OVERFLOW=1. Set SIMULATOR_URL, WORLD_STATE_URL and GRAPH_ENGINE_URL to embedded. Keep the database near the function region.
+
+Provision the Alembic schema in a private marketatlas schema using a migration role. Add these hosted tables and give the runtime role schema usage, table DML and sequence usage. Keep the schema outside the public Data API.
+
+```sql
+CREATE TABLE marketatlas.challenges (
+    id text PRIMARY KEY, answer text NOT NULL, expires_at timestamptz NOT NULL
+);
+CREATE TABLE marketatlas.refresh_state (
+    name text PRIMARY KEY, last_run timestamptz NOT NULL
+);
+```
+
+Run backend/seed_real.py against the new database. Verify /health, /api/live-events, /api/graph-engine/health and /api/world-state/summary after deployment. Test account creation and a portfolio simulation. Run automated database tests only against an isolated test database.
+
+The globe polls every five minutes. Feed requests can trigger ingestion and alert evaluation once per ten minutes while the app is active. World risk uses the latest 50 stored events. Continuous workers, Redis, the standalone vector memory service and WebSocket progress require additional infrastructure. Free plan limits apply. Use the persistent setup below for continuous jobs.
+
+## Persistent Docker deployment
+
 Use the repository root Dockerfile and compose.production.yml on a persistent Linux host with Docker Compose v2. The public process runs the compiled React client, FastAPI and WebSockets on one origin. Only the web port is published, on loopback. PostgreSQL, Redis, the simulator, graph engine and world state stay on the Compose network. A Celery worker and one Beat scheduler handle background jobs.
 
 ## First launch
