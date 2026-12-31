@@ -61,6 +61,14 @@ celery_app.conf.beat_schedule = {
     },
 }
 
+if not settings.enable_yfinance:
+    celery_app.conf.beat_schedule.pop("fetch-market-data-hourly", None)
+    celery_app.conf.beat_schedule.pop("fetch-market-data-daily-close", None)
+
+if settings.app_env == "production":
+    # The API already owns a continuous poller and broadcasts new reports.
+    celery_app.conf.beat_schedule.pop("fetch-geo-events", None)
+
 celery_app.conf.update(
     task_serializer="json",
     accept_content=["json"],
