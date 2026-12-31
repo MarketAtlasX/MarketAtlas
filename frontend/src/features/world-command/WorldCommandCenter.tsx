@@ -46,6 +46,7 @@ export default function WorldCommandCenter() {
   const [mode, setMode] = useState<GlobeMode>('world')
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>(() => tabFromParam(searchParams.get('tab')))
   const [replayIntent, setReplayIntent] = useState<VisualizationIntent | null>(() => decodeReplayIntent(searchParams.get('replay')))
+  const [focusedEvent, setFocusedEvent] = useState<LiveEvent | null>(null)
   const [railTab, setRailTab] = useState<RailTab>('evidence')
   const { state, selectEntity } = useWorldStore()
   const { update } = useAtlasStore()
@@ -55,7 +56,10 @@ export default function WorldCommandCenter() {
   // and keep it refreshed in place while the selection is unchanged. New backend
   // WebSocket events that affect the selected entity trigger the same in-place
   // refresh, so globe → evidence → ATLAS react without a page reload.
-  const { refresh: refreshEvidence, onLiveEvent } = useLiveEvidenceRefresh(state.selectedEntity)
+  const activeEvent = focusedEvent?.title === atlasState.selectedEvent && atlasState.selectedCountry === state.selectedEntity ? focusedEvent : null
+  const { refresh: refreshEvidence, onLiveEvent } = useLiveEvidenceRefresh(state.selectedEntity || activeEvent?.title.slice(0, 200) || null, {
+    eventId: activeEvent?.provenance === 'live' ? activeEvent.id : undefined,
+  })
   useLiveWorldSocket({ onLiveEvent })
 
   useEffect(() => {
@@ -81,7 +85,7 @@ export default function WorldCommandCenter() {
   const showAgents = searchParams.get('tab') === 'agents'
 
   useEffect(() => {
-    if (showAgents) setRailTab('agents')
+    setRailTab(showAgents ? 'agents' : 'evidence')
   }, [showAgents])
 
   const railTabs: { key: RailTab; label: string }[] = [
@@ -115,34 +119,40 @@ export default function WorldCommandCenter() {
     intelligenceBus.emit('ENTITY_SELECTED', { entity })
   }
 
-  const handleGlobeSelect = (entity: string) => focusEntity(entity)
+  const handleGlobeSelect = (entity: string) => {
+    setFocusedEvent(null)
+    focusEntity(entity)
+  }
 
-  // A timeline event focuses its backend-provided location and records the
-  // event in the existing Atlas selection state — no separate event selection
-  // model. Events without a location are ignored rather than guessed at.
   const handleSelectEvent = (event: LiveEvent) => {
     const entity = event.country?.trim() || event.countryCode?.trim()
-    if (!entity) return
-    focusEntity(entity, event.title)
+    setFocusedEvent(event)
+    if (entity) {
+      focusEntity(entity, event.title)
+    } else {
+      selectEntity(null)
+      update({ selectedCountry: null, selectedEvent: event.title, selectedCompany: null, highlightedEntities: [] })
+      setRailTab('evidence')
+    }
   }
 
   return (
     <div className="h-full w-full flex flex-col bg-command overflow-hidden">
-      <main className="flex flex-1 min-h-0">
+      <main className="command-workspace flex flex-1 min-h-0">
         <NavigationRail />
 
         <section className="flex-1 relative min-w-0 flex flex-col">
           <div className="flex-1 relative min-h-0">
             <HolographicGlobe mode={mode} intentOverride={replayIntent ?? undefined} onSelect={handleGlobeSelect} />
             <div className="absolute top-4 left-4 z-10 pointer-events-none select-none">
-              <h2 className="text-base font-semibold tracking-wide text-[var(--text-hi)] drop-shadow">
+              <h2 className="text-sm font-semibold tracking-wide text-[var(--text-hi)] drop-shadow">
                 WORLD COMMAND CENTER
               </h2>
               <p className="text-[11px] font-mono text-[var(--text-mid)] mt-0.5">
                 {state.selectedEntity ? `FOCUS :: ${state.selectedEntity.toUpperCase()}` : 'SELECT A NODE TO INSPECT'}
               </p>
             </div>
-            {atlasState.execution !== 'idle' && (
+            {['planning', 'executing'].includes(atlasState.execution) && (
               <div className="absolute left-4 bottom-4 z-20 w-64 rounded-md border border-[rgba(56,232,255,0.25)] bg-[rgba(4,8,14,0.88)] px-3 py-2 backdrop-blur-md font-mono">
                 <div className="flex items-center justify-between text-[10px] tracking-[0.16em] text-[var(--accent)]">
                   <span>ATLAS · {atlasState.execution.toUpperCase()}</span>
@@ -167,16 +177,16 @@ export default function WorldCommandCenter() {
                 {atlasState.latestEvidence.source ? ` · ${atlasState.latestEvidence.source}` : ''}
               </div>
             )}
-            <div className="absolute top-4 right-4 z-10 w-56">
+            <div className="absolute top-4 right-4 z-10 max-w-[calc(100%-2rem)] bg-[var(--bg-raised)] rounded-lg">
               <Tabs items={GLOBE_MODES as any} value={mode} onChange={v => {
                 setReplayIntent(null)
                 setMode(v as GlobeMode)
                 update({ activeLayer: (v === 'risk' ? 'risk' : v === 'supply' ? 'supply-chain' : v === 'events' ? 'events' : v === 'map' ? 'world' : 'world') as AtlasLayer })
               }} />
             </div>
-            {state.selectedEntity && (
+            {(state.selectedEntity || activeEvent) && (
               <button
-                onClick={() => selectEntity(null)}
+                onClick={() => { selectEntity(null); setFocusedEvent(null); update({ selectedEvent: null, selectedCountry: null }) }}
                 className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 rounded-full border border-[rgba(56,232,255,0.3)] bg-[rgba(6,12,18,0.85)] px-3 py-1 text-[10px] font-mono tracking-wider text-[var(--accent)] hover:bg-[rgba(56,232,255,0.12)] transition-colors"
               >
                 ✕ CLEAR FOCUS
@@ -192,7 +202,7 @@ export default function WorldCommandCenter() {
           />
         </section>
 
-        <aside className="w-80 shrink-0 border-l border-[var(--line)] bg-[rgba(4,8,12,0.7)] backdrop-blur-md flex flex-col overflow-hidden">
+        <aside className="w-[342px] shrink-0 border-l border-[var(--line)] bg-[rgba(4,8,12,0.7)] backdrop-blur-md flex flex-col overflow-hidden">
           <div className="shrink-0 px-2 pt-2">
             <Tabs items={railTabs} value={railTab} onChange={v => setRailTab(v as RailTab)} />
           </div>
@@ -211,6 +221,23 @@ export default function WorldCommandCenter() {
                   })
                 }}
               />
+            )}
+            {railTab === 'evidence' && atlasState.evidence.status === 'idle' && (
+              <div className="mx-4 border-t border-[var(--line)] py-5">
+                <h3 className="mb-3 flex items-center justify-between text-sm font-semibold">
+                  Recent reports
+                  <span className="font-mono text-[10px] uppercase text-[var(--accent)]">{state.dataMode === 'live' ? 'Event feed' : 'Simulated'}</span>
+                </h3>
+                {state.events.slice(0, 5).map(event => (
+                  <button key={event.id} onClick={() => handleSelectEvent(event)}
+                    className="group flex w-full flex-col gap-1.5 border-b border-[var(--line)] py-3 text-left">
+                    <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--text-lo)]">
+                      {event.country || event.countryCode || 'Unlocated'} · {event.type}
+                    </span>
+                    <span className="line-clamp-2 text-[13px] leading-5 text-[var(--text-hi)] group-hover:text-[var(--accent)]">{event.title}</span>
+                  </button>
+                ))}
+              </div>
             )}
             {railTab === 'prediction' && <PredictionSpace selectedEntity={state.selectedEntity} />}
             {railTab === 'intelligence' && <IntelligencePanel />}
