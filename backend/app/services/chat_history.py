@@ -24,38 +24,33 @@ def _resolve_user_id(user_id: str | int) -> int:
         return 0
 
 
-async def _ensure_user(db, uid: int) -> None:
-    """Create a placeholder user when the FK target does not exist.
+async def authorize_conversation(conversation_id: str | None, user_id: int, query: str) -> str:
+    """Reserve the ID before any memory or history reads, including simultaneous first turns."""
+    from uuid import uuid4
 
-    Chat endpoints accept an arbitrary user_id with no auth layer, so the
-    users row is usually absent. Inserting a stub (best-effort, never raises)
-    lets conversation/message persistence succeed without an existing user.
-    """
-    if uid <= 0:
-        return
-    try:
-        from sqlalchemy import select
+    from fastapi import HTTPException
+    from sqlalchemy.dialects.postgresql import insert
 
-        from app.models.user import User
-
-        exists = await db.execute(select(User.id).where(User.id == uid).limit(1))
-        if exists.scalar_one_or_none() is not None:
-            return
-        db.add(
-            User(
-                id=uid,
-                email=f"chat-user-{uid}@marketatlas.local",
-                hashed_password="!",
-                display_name=f"Chat User {uid}",
-            )
+    key = conversation_id or str(uuid4())
+    if not isinstance(key, str) or len(key) > 36 or not key.strip():
+        raise HTTPException(422, "Invalid conversation ID")
+    async with ExecutorSessionLocal() as db:
+        await db.execute(
+            insert(Conversation)
+            .values(id=key, user_id=user_id, title=query[:200])
+            .on_conflict_do_nothing(index_elements=[Conversation.id])
         )
+        await require_owner(db, key, user_id)
         await db.commit()
-    except Exception as exc:
-        logger.warning("Could not ensure user %s exists: %s", uid, exc)
-        try:
-            await db.rollback()
-        except Exception:
-            pass
+    return key
+
+
+async def require_owner(db, conversation_id: str, user_id: int) -> None:
+    from fastapi import HTTPException
+
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None or conversation.user_id != user_id:
+        raise HTTPException(404, "Conversation not found")
 
 
 async def get_or_create_conversation(
@@ -66,8 +61,7 @@ async def get_or_create_conversation(
     async with ExecutorSessionLocal() as db:
         existing = await db.get(Conversation, conversation_id)
         if existing is not None:
-            return existing
-        await _ensure_user(db, uid)
+            return existing if existing.user_id == uid else None
         conv = Conversation(id=conversation_id, user_id=uid, title=title)
         db.add(conv)
         try:
@@ -92,9 +86,11 @@ async def persist_turn(
     if not content:
         return
     try:
-        await get_or_create_conversation(conversation_id, user_id)
+        if await get_or_create_conversation(conversation_id, user_id) is None:
+            return
     except Exception:
         logger.exception("Could not ensure conversation %s", conversation_id)
+        return
     try:
         async with ExecutorSessionLocal() as db:
             msg = ChatMessage(
