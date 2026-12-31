@@ -1,12 +1,11 @@
 """Gemini LLM provider with Ollama fallback for the MarketAtlas chatbot.
 
-Tries Gemini API (gemini-2.0-flash) first, falls back to Ollama (qwen2.5:7b),
+Tries Gemini API (gemini-3.6-flash) first, falls back to Ollama (qwen2.5:7b),
 then to the MockLLM if neither is available.
 """
 
 import json
 import logging
-import os
 import re
 from typing import Generator, Optional
 
@@ -18,7 +17,9 @@ from .ollama import OllamaLLM
 logger = logging.getLogger(__name__)
 
 GEMINI_API_KEY: Optional[str] = None
-GEMINI_MODEL = "gemini-2.0-flash"
+from app.config import settings
+
+GEMINI_MODEL = settings.gemini_model
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 
@@ -26,7 +27,7 @@ def _load_gemini_key():
     global GEMINI_API_KEY
     if GEMINI_API_KEY is not None:
         return
-    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or ""
+    GEMINI_API_KEY = settings.gemini_api_key
 
 
 class GeminiLLM(LLMInterface):
@@ -41,9 +42,9 @@ class GeminiLLM(LLMInterface):
         _load_gemini_key()
         if not GEMINI_API_KEY:
             raise ConnectionError("Gemini API key not configured")
-        url = f"{GEMINI_BASE}/models/{self.model}:generateContent?key={GEMINI_API_KEY}"
+        url = f"{GEMINI_BASE}/models/{self.model}:generateContent"
         contents = [
-            {"role": "user" if turn["role"] == "assistant" else turn["role"], "parts": [{"text": turn["content"]}]}
+            {"role": "model" if turn["role"] == "assistant" else turn["role"], "parts": [{"text": turn["content"]}]}
             for turn in (history or [])
             if turn.get("role") in ("user", "assistant") and turn.get("content")
         ]
@@ -59,7 +60,7 @@ class GeminiLLM(LLMInterface):
             payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
         try:
             with httpx.Client(timeout=30) as client:
-                resp = client.post(url, json=payload)
+                resp = client.post(url, json=payload, headers={"x-goog-api-key": GEMINI_API_KEY})
                 resp.raise_for_status()
                 data = resp.json()
                 candidates = data.get("candidates", [])
@@ -76,9 +77,9 @@ class GeminiLLM(LLMInterface):
         _load_gemini_key()
         if not GEMINI_API_KEY:
             raise ConnectionError("Gemini API key not configured")
-        url = f"{GEMINI_BASE}/models/{self.model}:streamGenerateContent?key={GEMINI_API_KEY}"
+        url = f"{GEMINI_BASE}/models/{self.model}:streamGenerateContent"
         contents = [
-            {"role": "user" if turn["role"] == "assistant" else turn["role"], "parts": [{"text": turn["content"]}]}
+            {"role": "model" if turn["role"] == "assistant" else turn["role"], "parts": [{"text": turn["content"]}]}
             for turn in (history or [])
             if turn.get("role") in ("user", "assistant") and turn.get("content")
         ]
@@ -94,7 +95,7 @@ class GeminiLLM(LLMInterface):
             payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
         try:
             with httpx.Client(timeout=60) as client:
-                resp = client.post(url, json=payload)
+                resp = client.post(url, json=payload, headers={"x-goog-api-key": GEMINI_API_KEY})
                 resp.raise_for_status()
                 data = resp.json()
                 for candidate in data:
@@ -104,7 +105,7 @@ class GeminiLLM(LLMInterface):
                         if text:
                             yield text
         except Exception:
-            yield ""
+            raise
 
 
 FOLLOWUP_GREETINGS = re.compile(
