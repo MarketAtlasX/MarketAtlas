@@ -21,19 +21,21 @@ class EventBroadcaster:
         return queue
 
     def unsubscribe(self, channel: str, queue: asyncio.Queue) -> None:
-        self._subscriptions[channel].discard(queue)
+        queues = self._subscriptions.get(channel)
+        if queues is not None:
+            queues.discard(queue)
+            if not queues:
+                del self._subscriptions[channel]
 
     async def broadcast(self, channel: str, message: dict[str, Any]) -> None:
         if channel not in self._subscriptions:
             return
-        dead: list[asyncio.Queue] = []
         for queue in self._subscriptions[channel]:
             try:
                 queue.put_nowait(message)
             except asyncio.QueueFull:
-                dead.append(queue)
-        for q in dead:
-            self._subscriptions[channel].discard(q)
+                queue.get_nowait()
+                queue.put_nowait(message)
 
     async def broadcast_event(self, event_data: dict) -> None:
         await self.broadcast("events", {
