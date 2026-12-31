@@ -1,3 +1,6 @@
+import { getToken } from '../auth/storage'
+import { getAssistantCapabilities } from './assistantApi'
+
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
@@ -39,6 +42,9 @@ export interface ChatResponse {
   visualization?: VisualizationIntent | null
 }
 
+const AGENT_UNAVAILABLE_COOLDOWN_MS = 5 * 60 * 1000
+let agentUnavailableUntil = 0
+
 export interface AtlasAgentMessage {
   role: 'user' | 'assistant' | 'tool'
   content: string | null
@@ -77,10 +83,9 @@ let backendAvailable: boolean | null = null
 const CONVERSATION_KEY = 'marketatlas_conversation_id'
 
 export async function backendOnline(): Promise<boolean> {
-  if (backendAvailable === true) return true
   try {
     const res = await fetch('/api/health', { signal: AbortSignal.timeout(2000) })
-    backendAvailable = res.ok
+    backendAvailable = res.ok && (await res.json()).status === "healthy"
     return backendAvailable
   } catch {
     backendAvailable = null
@@ -107,14 +112,14 @@ export async function sendChat(query: string): Promise<ChatResponse> {
   const online = await backendOnline()
   if (!online) throw new Error('Atlas intelligence unavailable: backend is offline')
   try {
-    const { getUserId } = await import('../auth/storage')
+    const token = getToken()
+    if (!token) throw new Error('Sign in to use ATLAS')
     const res = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         query,
         conversation_id: getConversationId(),
-        user_id: getUserId(),
       }),
       signal: AbortSignal.timeout(60000),
     })
@@ -136,15 +141,26 @@ export async function runAtlasAgentTurn(
   context: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<AtlasAgentTurnResponse> {
-  const { getToken } = await import('../auth/storage')
   const token = getToken()
   if (!token) throw new Error('Sign in to use the Atlas agent')
+  if (Date.now() < agentUnavailableUntil) {
+    throw new Error('Structured Atlas provider unavailable')
+  }
+  const capabilities = await getAssistantCapabilities()
+  if (!capabilities.structured_agent) {
+    throw new Error('Structured Atlas provider unavailable')
+  }
   const response = await fetch('/api/chat/agent/turn', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ messages, tools, context }),
     signal,
   })
-  if (!response.ok) throw new Error('Structured Atlas provider unavailable')
+  if (!response.ok) {
+    if (response.status === 503 || response.status === 502) {
+      agentUnavailableUntil = Date.now() + AGENT_UNAVAILABLE_COOLDOWN_MS
+    }
+    throw new Error('Structured Atlas provider unavailable')
+  }
   return response.json() as Promise<AtlasAgentTurnResponse>
 }
