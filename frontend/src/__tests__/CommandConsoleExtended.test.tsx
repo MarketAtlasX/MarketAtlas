@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { WorldProvider } from '../stores/WorldStore'
 import { AtlasProvider } from '../stores/AtlasStore'
+import { AssistantStateProvider } from '../assistant/state/AssistantStateContext'
 import CommandConsole from '../features/world-command/CommandConsole'
 
 beforeAll(() => {
@@ -30,7 +31,7 @@ describe('CommandConsole', () => {
       <MemoryRouter>
         <WorldProvider>
           <AtlasProvider>
-            <CommandConsole initialTab="command" />
+            <AssistantStateProvider><CommandConsole initialTab="command" /></AssistantStateProvider>
           </AtlasProvider>
         </WorldProvider>
       </MemoryRouter>,
