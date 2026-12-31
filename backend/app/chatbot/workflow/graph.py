@@ -609,7 +609,7 @@ def build_workflow() -> StateGraph:
 graph = build_workflow()
 
 
-async def _headline_reply(query: str, conversation_id: str, user_id: str) -> ChatResponse:
+async def _headline_reply(query: str, conversation_id: str, user_id: str, gateway_token: str = "") -> ChatResponse:
     """Answer from stored sources only when generative analysis is unavailable."""
     import re
     from sqlalchemy import select
@@ -640,13 +640,21 @@ async def _headline_reply(query: str, conversation_id: str, user_id: str) -> Cha
         lines.append("No matching headlines found. Try a country name or ask for recent events.")
     sources = [r.source_url for r in matches]
     content = "\n".join(lines)
+    generated = None
+    if gateway_token:
+        from app.services.free_atlas import generate
+        generated = await generate(gateway_token, query, [
+            f"[{i}] {r.event_date:%Y-%m-%d} {r.title}" for i, r in enumerate(matches, 1)
+        ])
+        if generated:
+            content = generated
     await persist_turn(conversation_id, user_id, "user", query, intent="NEWS")
     await persist_turn(conversation_id, user_id, "assistant", content, sources=sources)
     return ChatResponse(
         conversation_id=conversation_id, query=query, response=content,
-        intent=IntentType.NEWS, agents_used=["Headline search"], sources=sources,
-        confidence=0, data_status="partial" if matches else "unavailable",
-        limitations=[limitation],
+        intent=IntentType.NEWS, agents_used=["NVIDIA Nemotron" if generated else "Headline search"], sources=sources,
+        confidence=0, data_status="partial" if matches or generated else "unavailable",
+        limitations=[] if generated else [limitation],
     )
 
 
