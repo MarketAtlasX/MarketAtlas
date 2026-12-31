@@ -26,7 +26,7 @@ from app.models.event import Event
 from app.models.event_entity import EventEntity
 from app.models.trade import Watchlist
 from app.repositories.entity import EntityRepository
-from app.services.financial_data_service import get_price_history, get_stock_quote
+from app.services.financial_data_service import quote_freshness, get_price_history, get_stock_quote
 from app.services.live_event_service import LiveEventService
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ def market_from_quote(symbol: str, quote: Optional[dict[str, Any]]) -> dict[str,
         "currency": quote.get("currency"),
         "provider": quote.get("source"),
         "observed_at": observed_at,
-        "freshness": "current" if observed_at else "unknown",
+        "freshness": quote_freshness(observed_at),
         "limitations": [],
     }
 
