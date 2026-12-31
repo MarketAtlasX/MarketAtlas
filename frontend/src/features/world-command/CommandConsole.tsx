@@ -50,7 +50,7 @@ export default function CommandConsole({ initialTab = 'events', onSelectEvent, e
 
   return (
     <section className="shrink-0 border-t border-[var(--line)] bg-[rgba(4,8,12,0.85)] backdrop-blur-md px-3 py-2">
-      <Tabs items={tabs} value={tab} onChange={v => setTab(v as ConsoleTab)} className="max-w-lg mb-2" />
+      <Tabs items={tabs} value={tab} onChange={v => setTab(v as ConsoleTab)} className="mb-2" />
 
       <div className={`${bodyHeight} transition-all`}>
         {tab === 'events' && (
