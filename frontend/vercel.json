@@ -1,0 +1,8 @@
+{
+  "buildCommand": "npm run build:public",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api/:resource*", "destination": "/api/public?resource=:resource*" },
+    { "source": "/(dashboard|atlas|graph|markets|memory|profile|login|register|simulator)", "destination": "/index.html" }
+  ]
+}
