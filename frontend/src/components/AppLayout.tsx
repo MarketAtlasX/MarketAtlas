@@ -8,7 +8,7 @@ interface AppLayoutProps {
 
 export default function AppLayout({ children }: AppLayoutProps) {
   return (
-    <div className="h-screen w-screen flex flex-col bg-command overflow-hidden">
+    <div className="h-dvh w-screen flex flex-col bg-command overflow-hidden">
       <TopStatusBar />
       <div className="flex-1 min-h-0 relative">
         {children}
