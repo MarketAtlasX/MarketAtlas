@@ -4,7 +4,7 @@ import logging
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -169,8 +169,12 @@ async def agent_turn(request: AgentTurnRequest, current_user: User = Depends(get
 
 
 @chat_router.post("")
-async def chat(request: ChatRequest, current_user: User = Depends(get_current_user)):
+async def chat(request: ChatRequest, http: Request, current_user: User = Depends(get_current_user)):
     key = await authorize_conversation(request.conversation_id, current_user.id, request.query)
+    if http.headers.get("x-atlas-ai") == "allow":
+        from ..workflow.graph import _headline_reply
+        return await _headline_reply(request.query, key, str(current_user.id),
+                                     http.headers.get("x-vercel-oidc-token", ""))
     from ..llm.provider import mock_fallback_used, reset_mock_fallback_flag
 
     reset_mock_fallback_flag()
