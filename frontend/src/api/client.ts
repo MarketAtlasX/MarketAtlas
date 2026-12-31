@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { clearToken, getToken } from '../auth/storage'
 
 let backendAvailable: boolean | null = null
 let backendCheckedAt = 0
@@ -10,12 +11,11 @@ const HEALTH_CHECK_TTL = 30_000
 
 export const api = axios.create({
   baseURL: '/api',
-  timeout: 2000,
+  timeout: 20000,
 })
 
 api.interceptors.request.use(async (config) => {
   try {
-    const { getToken } = await import('../auth/storage')
     const token = getToken()
     if (token) config.headers.Authorization = `Bearer ${token}`
   } catch { /* stay token-less */ }
@@ -30,8 +30,7 @@ api.interceptors.response.use(
     // user to /login on their next navigation. Never force a redirect mid-
     // request on public pages (e.g. a 401 from a captcha-protected auth call).
     if (error.response?.status === 401 && !error.config?.url?.includes('/auth/')) {
-      const { getToken: readToken, clearToken } = await import('../auth/storage')
-      if (readToken()) {
+      if (getToken() && error.config?.headers?.Authorization === 'Bearer ' + getToken()) {
         clearToken()
         if (!window.location.pathname.startsWith('/login')) {
           window.location.assign('/login')
@@ -54,8 +53,8 @@ function checkBackend(): Promise<boolean> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 1000)
   return fetch('/api/health', { signal: controller.signal })
-    .then(r => {
-      backendAvailable = r.ok
+    .then(async r => {
+      backendAvailable = r.ok && (await r.json()).status === "healthy"
       backendCheckedAt = Date.now()
       return backendAvailable
     })
