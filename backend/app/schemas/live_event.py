@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator
@@ -19,7 +19,7 @@ def _naive_utc(v: Optional[datetime]) -> Optional[datetime]:
     if v is None:
         return None
     if v.tzinfo is not None:
-        return v.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+        return v.astimezone(timezone.utc).replace(tzinfo=None)
     return v
 
 
