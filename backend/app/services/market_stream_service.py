@@ -7,7 +7,6 @@ daily OHLCV candles for the analysis pipeline.
 
 import logging
 
-import yfinance as yf
 
 from app.services.event_broadcaster import EventBroadcaster
 
@@ -18,7 +17,7 @@ class MarketStreamService:
 
     def __init__(self, broadcaster: EventBroadcaster) -> None:
         self._broadcaster = broadcaster
-        self._ws: yf.AsyncWebSocket | None = None
+        self._ws = None
         self._entities: dict[str, int] = {}
 
     async def run(self) -> None:
@@ -40,6 +39,8 @@ class MarketStreamService:
         if not self._entities:
             logger.warning("No tracked tickers for streaming")
             return
+        import yfinance as yf
+
         async with yf.AsyncWebSocket(verbose=False) as stream:
             self._ws = stream
             await stream.subscribe(list(self._entities))
