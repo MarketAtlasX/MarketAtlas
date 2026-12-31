@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import uuid
 
 import pytest
@@ -116,7 +117,7 @@ async def test_observation_binds_affected_assets_to_provider_backed_and_unavaila
                 "change_percent": 4.8,
                 "currency": "USD",
                 "source": "yfinance",
-                "observed_at": "2026-10-01T12:00:00+00:00",
+                "observed_at": datetime.now(timezone.utc).isoformat(),
             }
         return None
 
