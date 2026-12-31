@@ -204,19 +204,16 @@ export function createSimulationWebSocket(
   const host = window.location.host
   const token = getToken()
   const baseUrl = import.meta.env.VITE_SIMULATOR_WS_URL || `${protocol}//${host}`
-  const wsUrl = token
-    ? `${baseUrl}/ws/simulation?token=${encodeURIComponent(token)}`
-    : `${baseUrl}/ws/simulation`
-  const ws = new WebSocket(wsUrl)
+  const ws = new WebSocket(`${baseUrl}/ws/simulation`)
 
   ws.onopen = () => {
-    onConnected?.()
-    ws.send(JSON.stringify({ type: 'subscribe', channel: 'simulation' }))
+    ws.send(JSON.stringify({ type: 'authenticate', token }))
   }
 
   ws.onmessage = (event) => {
     try {
       const msg: WSMessage = JSON.parse(event.data)
+      if (msg.type === 'connected') onConnected?.()
       onMessage(msg)
     } catch { /* ignore */ }
   }
