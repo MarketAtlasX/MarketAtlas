@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 
 interface ForecastChartProps {
   symbol: string
+  dates?: string[]
   history: number[]
   bull: number[]
   base: number[]
@@ -46,7 +47,7 @@ export function generateSymbolData(symbol: string): { history: number[]; bull: n
   return { history: hist, bull: bullA, base: baseA, bear: bearA, price: last }
 }
 
-export default function ForecastChart({ symbol, history, bull, base, bear, width = 640, height = 260 }: ForecastChartProps) {
+export default function ForecastChart({ symbol, dates, history, bull, base, bear, width = 640, height = 260 }: ForecastChartProps) {
   const geom = useMemo(() => {
     const all = [...history, ...base]
     const min = Math.min(...all, ...bull, ...bear) * 0.985
@@ -65,7 +66,7 @@ export default function ForecastChart({ symbol, history, bull, base, bear, width
   const endX = geom.x(geom.n - 1)
 
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="w-full">
+    <svg role="img" aria-label={symbol + " closing prices"} width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="w-full">
       <defs>
         <linearGradient id={`band-${symbol}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="rgba(56,232,255,0.16)" />
@@ -93,12 +94,15 @@ export default function ForecastChart({ symbol, history, bull, base, bear, width
       <path d={geom.line(history)} fill="none" stroke="#38e8ff" strokeWidth={1.8} style={{ filter: 'drop-shadow(0 0 5px rgba(56,232,255,0.5))' }} />
       {base.length > 0 && <path d={geom.line(base, geom.historyN)} fill="none" stroke="#f5b941" strokeWidth={1.6} strokeDasharray="6 5" />}
 
+      {dates && [Math.min(...history), Math.max(...history)].map((v, i) =>
+        <text key={i} x={5} y={geom.y(v) - 5} fontSize={10} fill="var(--text-mid)">{v.toFixed(2)}</text>
+      )}
       <line x1={nowX} x2={nowX} y1={6} y2={height - 8} stroke="rgba(230,241,248,0.4)" strokeWidth={1} strokeDasharray="3 3" />
-      <text x={nowX} y={height - 2} textAnchor="middle" fill="var(--text-mid)" fontSize={9} fontFamily="var(--font-mono)">
-        NOW
+      <text x={nowX} y={height - 2} textAnchor={dates ? "end" : "middle"} fill="var(--text-mid)" fontSize={9} fontFamily="var(--font-mono)">
+        {dates?.at(-1) ?? "NOW"}
       </text>
       <text x={6} y={height - 2} textAnchor="start" fill="var(--text-lo)" fontSize={9} fontFamily="var(--font-mono)">
-        PAST
+        {dates?.[0] ?? "PAST"}
       </text>
       {base.length > 0 && <text x={endX} y={height - 2} textAnchor="end" fill="var(--accent)" fontSize={9} fontFamily="var(--font-mono)">+30D</text>}
 
