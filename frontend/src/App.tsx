@@ -1,18 +1,21 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
-import WorldCommandCenter from './features/world-command/WorldCommandCenter'
-import MarketsPage from './features/markets/MarketsPage'
-import GraphPage from './features/graph-analysis/GraphPage'
-import SimulatorPage from './features/scenario-simulator/SimulatorPage'
-import MemoryPage from './features/world-memory/MemoryPage'
-import ProfilePage from './features/profile/ProfilePage'
-import { AtlasPage } from './assistant/AtlasPage'
-import AppLayout from './components/AppLayout'
 import LandingPage from './features/landing/LandingPage'
-import AuthPage from './features/auth/AuthPage'
-import ProtectedShell from './auth/ProtectedShell'
+
+const WorldCommandCenter = lazy(() => import('./features/world-command/WorldCommandCenter'))
+const MarketsPage = lazy(() => import('./features/markets/MarketsPage'))
+const GraphPage = lazy(() => import('./features/graph-analysis/GraphPage'))
+const SimulatorPage = lazy(() => import('./features/scenario-simulator/SimulatorPage'))
+const MemoryPage = lazy(() => import('./features/world-memory/MemoryPage'))
+const ProfilePage = lazy(() => import('./features/profile/ProfilePage'))
+const AtlasPage = lazy(() => import('./assistant/AtlasPage'))
+const AppLayout = lazy(() => import('./components/AppLayout'))
+const AuthPage = lazy(() => import('./features/auth/AuthPage'))
+const ProtectedShell = lazy(() => import('./auth/ProtectedShell'))
 
 export default function App() {
   return (
+    <Suspense fallback={<div role="status" className="grid h-dvh place-items-center text-sm text-[var(--text-mid)]">Loading MarketAtlas…</div>}>
     <Routes>
       {/* Public entryway */}
       <Route path="/" element={<LandingPage />} />
@@ -34,5 +37,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   )
 }
