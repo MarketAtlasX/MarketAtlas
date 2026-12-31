@@ -87,7 +87,8 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("Market stream failed to start (non-fatal): %s", exc)
 
-    stream_tasks.append(asyncio.create_task(_run_market_stream(), name="market-stream"))
+    if settings.enable_yfinance:
+        stream_tasks.append(asyncio.create_task(_run_market_stream(), name="market-stream"))
 
     async def _run_gdelt_stream():
         try:
@@ -144,6 +145,8 @@ app = FastAPI(
     title=settings.api_title,
     version=settings.api_version,
     debug=settings.api_debug,
+    docs_url=None if settings.app_env == "production" else "/docs",
+    redoc_url=None if settings.app_env == "production" else "/redoc",
     lifespan=lifespan,
 )
 
@@ -199,19 +202,11 @@ app.include_router(simulation_ws_router)
 
 @app.websocket("/ws/chat")
 async def chat_websocket(websocket: WebSocket):
-    # Authenticate before accepting — the chat user is derived from the JWT,
-    # never from a client-supplied user_id.
-    from app.services.auth_service import decode_access_token
+    from app.services.socket_auth import authenticate_socket
 
-    token = websocket.query_params.get("token", "")
-    auth_header = websocket.headers.get("authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        token = auth_header[7:]
-    user_id = decode_access_token(token) if token else None
-    if user_id is None:
-        await websocket.close(code=4401, reason="Unauthorized")
-        return
-    await chat_ws_handler(websocket, user_id)
+    user_id = await authenticate_socket(websocket)
+    if user_id is not None:
+        await chat_ws_handler(websocket, user_id)
 
 
 @app.get("/health")
@@ -226,7 +221,10 @@ async def health_check() -> dict:
     except Exception:
         pass
 
-    redis_ok = cache._redis is not None
+    try:
+        redis_ok = cache._redis is not None and await cache._redis.ping()
+    except Exception:
+        redis_ok = False
 
     llm = get_llm()
     llm_provider = type(llm).__name__
@@ -239,7 +237,8 @@ async def health_check() -> dict:
         "checks": {
             "database": "ok" if db_ok else "down",
             "redis": "ok" if redis_ok else "unavailable",
+            "quotes": "configured" if settings.alpha_vantage_api_key or settings.enable_yfinance else "disabled",
             "workers": "enabled" if settings.enable_workers else "disabled",
-            "llm": "⚠ MOCK — no real LLM configured" if is_mock else f"ok ({llm_provider})",
+            "llm": "⚠ MOCK — no real LLM configured" if is_mock else f"configured ({llm_provider})",
         },
     }
