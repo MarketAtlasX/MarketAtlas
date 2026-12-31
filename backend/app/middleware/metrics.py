@@ -50,7 +50,7 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             )
 
         method = request.method
-        path = request.url.path
+        path = "unmatched"
         start_time = time.monotonic()
 
         try:
@@ -59,6 +59,7 @@ class MetricsMiddleware(BaseHTTPMiddleware):
             http_requests_total.labels(method=method, path=path, status="500").inc()
             raise
 
+        path = getattr(request.scope.get("route"), "path", "unmatched")
         duration = time.monotonic() - start_time
         status_group = f"{response.status_code // 100}xx"
 
