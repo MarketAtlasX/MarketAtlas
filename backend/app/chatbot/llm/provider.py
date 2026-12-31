@@ -257,7 +257,7 @@ class MockLLM(LLMInterface):
                     return cat
             if FOLLOWUP_PRONOUNS.search(q):
                 for kw in ["sanction", "conflict", "war", "attack", "tension"]:
-                    if kw in system_prompt or kw in prompt:
+                    if kw in (system_prompt or "") or kw in prompt:
                         return "NEWS"
                 return "IMPACT"
             return random.choice(["IMPACT", "NEWS"])
