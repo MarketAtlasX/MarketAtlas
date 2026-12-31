@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from typing import Any
@@ -8,6 +9,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.database import get_db
+from app.services.chat_history import authorize_conversation, require_owner
 from app.models.user import User
 from app.services.auth_service import get_current_user
 
@@ -18,6 +21,7 @@ from ..explain.attention_explainer import AttentionExplainer
 from ..explain.graph_explainer import GraphExplainer
 from ..explain.shap_explainer import SHAPExplainer
 from ..knowledge.neo4j_client import Neo4jClient
+from ..llm.provider import completion_options
 from ..memory.short_term import short_term_memory
 from ..models import ChatRequest, RiskIndexRequest, SimilarityRequest
 from ..rag.vector_store import search_knowledge
@@ -45,6 +49,7 @@ ATLAS_TOOL_ALLOW_LIST = frozenset({
     "trace_route", "show_connections", "reset_globe",
     "show_stock", "show_stock_chart", "compare_stocks", "show_index",
     "show_sector", "show_commodity", "show_currency", "show_market", "show_watchlist",
+    "brief_watchlist",
     "open_panel", "close_panel", "focus_panel", "switch_tab", "set_timeframe",
     "search_market", "change_view",
     "analyze_event", "analyze_geopolitical_risk", "trace_market_impact",
@@ -143,12 +148,10 @@ async def agent_turn(request: AgentTurnRequest, current_user: User = Depends(get
         ],
     ]
     payload = {
-        "model": "gpt-4o-mini",
+        **completion_options(1400),
         "messages": messages,
         "tools": tools,
         "tool_choice": "auto",
-        "temperature": 0.2,
-        "max_tokens": 700,
     }
     try:
         async with httpx.AsyncClient(timeout=35) as client:
@@ -166,15 +169,16 @@ async def agent_turn(request: AgentTurnRequest, current_user: User = Depends(get
 
 
 @chat_router.post("")
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, current_user: User = Depends(get_current_user)):
+    key = await authorize_conversation(request.conversation_id, current_user.id, request.query)
     from ..llm.provider import mock_fallback_used, reset_mock_fallback_flag
 
     reset_mock_fallback_flag()
     try:
         response = await run_chat(
             query=request.query,
-            conversation_id=request.conversation_id,
-            user_id=request.user_id,
+            conversation_id=key,
+            user_id=str(current_user.id),
         )
         if mock_fallback_used():
             response.response += (
@@ -188,15 +192,16 @@ async def chat(request: ChatRequest):
         return response
     except Exception as e:
         logger.error(f"Chat error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Chat service unavailable") from e
 
 
 @chat_router.post("/stream")
-async def chat_stream(request: ChatRequest):
+async def chat_stream(request: ChatRequest, current_user: User = Depends(get_current_user)):
+    key = await authorize_conversation(request.conversation_id, current_user.id, request.query)
     response = await run_chat(
         query=request.query,
-        conversation_id=request.conversation_id,
-        user_id=request.user_id,
+        conversation_id=key,
+        user_id=str(current_user.id),
     )
 
     async def generate():
@@ -216,11 +221,11 @@ async def chat_stream(request: ChatRequest):
 
 
 @chat_router.get("/history")
-async def history(limit: int = 20, user_id: str = "1"):
+async def history(limit: int = Query(20, ge=1, le=100), current_user: User = Depends(get_current_user)):
     try:
         from app.services.chat_history import list_conversations
 
-        convs = await list_conversations(user_id, limit=limit)
+        convs = await list_conversations(current_user.id, limit=limit)
         return [
             {
                 "id": c.id,
@@ -232,22 +237,29 @@ async def history(limit: int = 20, user_id: str = "1"):
             for c in convs
         ]
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Chat service unavailable") from e
 
 
 @chat_router.get("/history/{conversation_id}")
-async def conversation_messages(conversation_id: str, limit: int = 20):
+async def conversation_messages(
+    conversation_id: str, limit: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user), db=Depends(get_db),
+):
+    await require_owner(db, conversation_id, current_user.id)
     try:
         from app.services.chat_history import get_recent_messages
 
         messages = await get_recent_messages(conversation_id, limit=limit)
         return {"conversation_id": conversation_id, "messages": messages}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Chat service unavailable") from e
 
 
 @chat_router.get("/memory/{conversation_id}")
-async def get_memory(conversation_id: str):
+async def get_memory(
+    conversation_id: str, current_user: User = Depends(get_current_user), db=Depends(get_db)
+):
+    await require_owner(db, conversation_id, current_user.id)
     history = short_term_memory.get_history(conversation_id)
     return {"conversation_id": conversation_id, "turns": len(history), "history": history}
 
@@ -401,29 +413,26 @@ async def explain_graph(query: str = "", entities: str = ""):
 
 @chat_router.get("/intelligence/market")
 async def market_intelligence(
-    ticker: str = Query("SPY"),
+    ticker: str = Query("SPY", min_length=1, max_length=20),
     include_profile: bool = Query(True),
     include_news: bool = Query(True),
-    days: int = Query(30),
+    days: int = Query(30, ge=1, le=100),
 ):
-    result: dict = {}
-    try:
-        if include_profile:
-            profile = _financial_service.get_company_profile(ticker)
-            if profile:
-                result["profile"] = profile
-        if include_news:
-            news = _financial_service.get_market_news(ticker, limit=5)
-            if news:
-                result["news"] = news
-        quote = _financial_service.get_stock_quote(ticker)
-        if quote:
-            result["quote"] = quote
-        history = _financial_service.get_price_history(ticker, days=days)
-        if history:
-            result["price_history"] = history
-    except Exception as e:
-        logger.error(f"Market intelligence error: {e}")
+    requests = {
+        "quote": _financial_service.get_stock_quote(ticker),
+        "price_history": _financial_service.get_price_history(ticker),
+    }
+    if include_profile:
+        requests["profile"] = _financial_service.get_company_profile(ticker)
+    if include_news:
+        requests["news"] = _financial_service.get_market_news(ticker, limit=5)
+    responses = await asyncio.gather(*requests.values(), return_exceptions=True)
+    result = {}
+    for name, value in zip(requests, responses):
+        if isinstance(value, BaseException):
+            logger.warning("Market data unavailable for %s (%s)", ticker, name)
+        elif value:
+            result[name] = value[:days] if name == "price_history" else value
     if not result:
         raise HTTPException(status_code=503, detail="Financial data service unavailable")
     return {"ticker": ticker.upper(), "data": result}
@@ -459,7 +468,7 @@ async def country_brief(
         quotes = []
         for t in info["tickers"]:
             try:
-                q = _financial_service.get_stock_quote(t)
+                q = await _financial_service.get_stock_quote(t)
                 if q:
                     quotes.append({"ticker": t, "quote": q})
             except Exception:
