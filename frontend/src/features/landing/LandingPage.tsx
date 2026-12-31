@@ -13,10 +13,11 @@ const features = [
 
 export default function LandingPage() {
   const { user, status } = useAuth()
+  const publicWeb = import.meta.env.MODE === 'publicweb'
   const signedIn = status === 'authenticated' && user !== null
-  const action = <Link to={signedIn ? '/dashboard' : '/register'}
+  const action = <Link to={signedIn || publicWeb ? '/dashboard' : '/register'}
     className="inline-flex items-center justify-center gap-3 rounded-lg bg-[#80e6ce] px-4 py-3 text-sm font-semibold text-[#06231f] transition-colors hover:bg-[#a3f5df]">
-    {signedIn ? 'Open workspace' : 'Create account'} <ArrowRight size={16} />
+    {publicWeb ? 'Explore public workspace' : signedIn ? 'Open workspace' : 'Create account'} <ArrowRight size={16} />
   </Link>
 
   return (
@@ -29,8 +30,8 @@ export default function LandingPage() {
           <nav className="flex items-center gap-5 text-sm text-[#c4d3d5] sm:gap-8">
             <a href="#workspace" className="hidden hover:text-white md:block">Workspace</a>
             <a href="#sources" className="hidden hover:text-white md:block">Data sources</a>
-            {!signedIn && <Link className="hover:text-white" to="/login">Sign in</Link>}
-            <span className="hidden sm:block">{action}</span>
+            {!publicWeb && !signedIn && <Link className="hover:text-white" to="/login">Sign in</Link>}
+            <span className={publicWeb ? 'text-xs sm:text-sm' : 'hidden sm:block'}>{action}</span>
           </nav>
         </div>
       </header>
@@ -50,7 +51,7 @@ export default function LandingPage() {
               </p>
               <div className="mt-8 flex items-center gap-6">
                 {action}
-                {!signedIn && <Link to="/login" className="text-sm font-medium hover:text-[#80e6ce]">Sign in</Link>}
+                {!publicWeb && !signedIn && <Link to="/login" className="text-sm font-medium hover:text-[#80e6ce]">Sign in</Link>}
               </div>
               {signedIn && <p className="mt-4 text-sm text-[#acbfc4]">Welcome back, {user.display_name}</p>}
             </div>
@@ -61,7 +62,12 @@ export default function LandingPage() {
           </div>
         </section>
         <section id="workspace" className="mx-auto grid max-w-[1320px] gap-8 px-5 py-14 sm:grid-cols-2 sm:px-10 lg:grid-cols-4 lg:px-16">
-          {features.map(([Icon, title, body]) => <article key={title}>
+          {(publicWeb ? [
+            [Radio, 'Publisher reports', 'Browse recent headlines from UN News and the Federal Reserve.'],
+            [Layers3, 'Trace the evidence', 'Open original sources and inspect the time of publication.'],
+            [Globe2, 'Explore the globe', 'Locate countries mentioned in a headline or explore illustrative routes.'],
+            [Orbit, 'Ask ATLAS', 'Use typed commands to explore a country or explain a selected report.'],
+          ] as const : features).map(([Icon, title, body]) => <article key={title}>
             <Icon className="mb-5 text-[#80e6ce]" size={22} />
             <h2 className="mb-2 font-semibold tracking-tight">{title}</h2>
             <p className="text-sm leading-6 text-[#a0b4b8]">{body}</p>
@@ -71,7 +77,7 @@ export default function LandingPage() {
           <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-6 px-5 py-12 sm:px-10 lg:px-16">
             <div className="max-w-2xl">
               <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck className="text-[#80e6ce]" /> The no-fabrication guarantee</h2>
-              <p className="mt-3 text-sm leading-6 text-[#a0b4b8]">Check reports from GDELT, UN News and the Federal Reserve alongside available market data. The evidence panel identifies gaps, and the timeline labels simulated events. A price move alone cannot establish a cause.</p>
+              <p className="mt-3 text-sm leading-6 text-[#a0b4b8]">{publicWeb ? 'This read-only edition uses UN News and Federal Reserve feeds. Accounts, portfolio simulations and market quotes require the full server.' : 'Check reports from GDELT, UN News and the Federal Reserve alongside available market data.'} The evidence panel identifies gaps, and the timeline labels simulated events. A price move alone cannot establish a cause.</p>
             </div>
             {action}
           </div>
