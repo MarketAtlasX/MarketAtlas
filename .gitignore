@@ -10,3 +10,7 @@ node_modules/
 dist/
 .pytest_cache/
 .ruff_cache/
+
+.env.production
+.env.*.local
+marketatlas-*.dump
