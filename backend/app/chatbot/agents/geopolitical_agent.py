@@ -7,6 +7,7 @@ Strictly separates FACT, INTERPRETATION, POTENTIAL IMPACT, and UNCERTAINTY.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -55,7 +56,7 @@ class GeopoliticalAgent:
         world_state_data = await self._gather_world_state(target)
         live_events_data = await self._gather_live_events(target, event_id=event_id)
         graph_data = await self._gather_graph_context(target)
-        rag_context = retrieve_context(target, limit=4)
+        rag_context = await asyncio.to_thread(retrieve_context, target, limit=4)
 
         # 2. Build system prompt strictly separating Fact vs Inference
         system_prompt = f"""You are the MarketAtlas Geopolitical Intelligence Agent.
@@ -119,11 +120,12 @@ Produce a structured geopolitical intelligence assessment in valid JSON matching
 Return ONLY valid JSON:"""
 
         try:
-            raw_response = self.llm.generate(
-                user_prompt,
-                system_prompt=system_prompt,
-                temperature=0.2,
-                history=ctx.get("conversation_history"),
+            raw_response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.llm.generate, user_prompt, system_prompt=system_prompt,
+                    temperature=0.2, history=ctx.get("conversation_history"),
+                ),
+                timeout=15,
             )
             parsed_output = self._parse_llm_json(raw_response, target)
             return parsed_output
@@ -301,7 +303,7 @@ Return ONLY valid JSON:"""
 
         return GeopoliticalAgentOutput(
             agent="GeopoliticalAgent",
-            status=AgentStatus.DEGRADED if error_msg else AgentStatus.SUCCESS,
+            status=AgentStatus.DEGRADED,
             target=target,
             analysis=analysis_text,
             key_developments=[
