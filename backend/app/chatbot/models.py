@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class IntentType(str, Enum):
@@ -79,10 +79,9 @@ class Message(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    query: str
-    conversation_id: Optional[str] = None
+    query: str = Field(min_length=1, max_length=4000)
+    conversation_id: Optional[str] = Field(default=None, max_length=36)
     stream: bool = False
-    user_id: str = "default"
 
 
 class ChatResponse(BaseModel):
