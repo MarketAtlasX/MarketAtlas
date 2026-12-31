@@ -26,11 +26,21 @@ class SimulatorClient:
     def __init__(self, base_url: str = "") -> None:
         self._base_url = (base_url or settings.simulator_url).rstrip("/")
 
+        self._embedded = self._base_url == "embedded"
+        if self._embedded:
+            self._base_url = "http://simulator"
+
+    def _client(self, timeout: float) -> httpx.AsyncClient:
+        if self._embedded:
+            from simulator.main import app
+            return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), timeout=timeout)
+        return httpx.AsyncClient(timeout=timeout)
+
     async def _post(
         self, path: str, json: Any, timeout: float = SIM_TIMEOUT
     ) -> dict[str, Any] | None:
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with self._client(timeout) as client:
                 resp = await client.post(f"{self._base_url}{path}", json=json)
             resp.raise_for_status()
             return resp.json()
@@ -49,7 +59,7 @@ class SimulatorClient:
 
     async def _get(self, path: str, timeout: float = 10.0) -> dict[str, Any] | None:
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with self._client(timeout) as client:
                 resp = await client.get(f"{self._base_url}{path}")
             resp.raise_for_status()
             return resp.json()
