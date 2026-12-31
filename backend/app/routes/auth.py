@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,7 +69,7 @@ async def register(body: UserCreate, db: AsyncSession = Depends(get_db)):
 
     user = User(
         email=body.email,
-        hashed_password=hash_password(body.password),
+        hashed_password=await asyncio.to_thread(hash_password, body.password),
         display_name=body.display_name,
     )
     db.add(user)
@@ -85,7 +87,7 @@ async def login(body: UserLogin, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(body.password, user.hashed_password):
+    if not user or not await asyncio.to_thread(verify_password, body.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is deactivated")
@@ -104,7 +106,7 @@ async def logout(current_user: User = Depends(get_current_user)):
 @router.post("/api-key", response_model=APIKeyResponse)
 async def generate_key(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     new_key = generate_api_key()
-    current_user.api_key = hash_api_key(new_key)
+    current_user.api_key = await asyncio.to_thread(hash_api_key, new_key)
     await db.commit()
     return APIKeyResponse(api_key=new_key)
 
