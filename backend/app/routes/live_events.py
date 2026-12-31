@@ -1,14 +1,19 @@
 import asyncio
-import json
 import logging
+from datetime import datetime, timedelta
 from typing import Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.responses import StreamingResponse
 
 from app.core.enums import LiveEventStatus
-from app.database import get_db
+from app.database import AsyncSessionLocal, get_db
+from app.models.entity import Entity
+from app.models.event import Event
+from app.models.event_entity import EventEntity
 from app.models.user import User
 from app.repositories.event import EventRepository
 from app.schemas.live_event import (
@@ -25,7 +30,7 @@ from app.schemas.live_event import (
 from app.schemas.observation import EvidenceObservation, ObservationProvenance, ObservationSource
 from app.schemas.pagination import PaginatedResponse
 from app.services.auth_service import get_current_user
-from app.services.financial_data_service import get_stock_quote
+from app.services.financial_data_service import quote_freshness, get_stock_quote
 from app.services.live_event_service import LiveEventService, get_live_event_service
 
 logger = logging.getLogger(__name__)
@@ -56,7 +61,7 @@ async def mark_alert_read(
     current_user: User = Depends(get_current_user),
     service: LiveEventService = Depends(get_live_event_service),
 ):
-    await service.mark_alert_read(alert_id)
+    await service.mark_alert_read(alert_id, current_user.id)
 
 
 @router.post("/alerts/read-all", status_code=204)
@@ -145,6 +150,7 @@ async def live_event_timeline(
 
 @router.get("/observation", response_model=EvidenceObservation)
 async def live_event_observation(
+    event_id: Optional[UUID] = Query(None, alias="eventId"),
     query: Optional[str] = Query(None, min_length=1, max_length=200),
     country_code: Optional[str] = Query(None, alias="countryCode", max_length=2),
     ticker: Optional[str] = Query(None, max_length=20),
@@ -157,7 +163,7 @@ async def live_event_observation(
     article records. It intentionally returns an unavailable envelope when the
     database has no matching evidence instead of inventing an observation.
     """
-    page = await service.search(
+    page = None if event_id else await service.search(
         skip=0,
         limit=10,
         country_code=country_code,
@@ -166,7 +172,7 @@ async def live_event_observation(
         sort_desc=True,
     )
     observation_query = query or ticker or country_code
-    if not page.items:
+    if page is not None and not page.items:
         raw_events = await EventRepository(db).search_by_keyword(observation_query, limit=1) if observation_query else []
         if raw_events:
             raw_event = raw_events[0]
@@ -190,7 +196,7 @@ async def live_event_observation(
                     "currency": quote.get("currency") if quote else None,
                     "timestamp": quote.get("observed_at") if quote else None,
                     "provider": quote.get("source") if quote else None,
-                    "freshness": "current" if quote and quote.get("observed_at") else "unknown",
+                    "freshness": quote_freshness(quote.get("observed_at") if quote else None),
                 })
             return EvidenceObservation(
                 status="stale",
@@ -231,7 +237,7 @@ async def live_event_observation(
             limitations=["No persisted provider-backed event matched the request."],
         )
 
-    event = await service.get(page.items[0].id)
+    event = await service.get(str(event_id) if event_id else page.items[0].id)
     impacts = await service.get_impacts(event.id)
     articles = await service.get_news(event.id)
     causal_edges = []
@@ -263,8 +269,12 @@ async def live_event_observation(
                 "confidence": impact.confidence,
                 "evidence_ref": str(impact.id),
             })
-    status = "live" if event.status in {"breaking", "ongoing"} else "stale"
+    reported_at = event.event_date or event.first_seen_at
+    recent = reported_at >= datetime.utcnow() - timedelta(minutes=30)
+    status = "live" if recent and event.status in {"breaking", "confirmed", "developing"} else "stale"
     event_payload = LiveEventFullRead.model_validate(event).model_dump(mode="json")
+    if (event.extra_meta or {}).get("raw_event_id") and event.severity == 5:
+        event_payload["severity"] = None
     impact_payloads = [
             {
                 "entity_id": impact.entity_id,
@@ -315,13 +325,40 @@ async def live_event_observation(
         for impact in impacts
         for asset in impact.affected_assets
     })
+    known_urls = {source.url for source in sources}
+    for link in event.source_urls or []:
+        url = link.get("url") if isinstance(link, dict) else link
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")) or url in known_urls:
+            continue
+        known_urls.add(url)
+        sources.append(ObservationSource(
+            reference=f"event:{event.id}:source:{len(sources)}",
+            url=url, title=event.title, provider=event.source,
+            fetched_at=event.first_seen_at.isoformat(),
+        ))
+    mentions = []
+    if known_urls:
+        result = await db.execute(
+            select(Entity.name, Entity.ticker_symbols)
+            .join(EventEntity, EventEntity.entity_id == Entity.id)
+            .join(Event, Event.id == EventEntity.event_id)
+            .where(Event.source_url.in_(known_urls))
+            .distinct().order_by(Entity.name).limit(12)
+        )
+        mentions = result.all()
+    context_symbols = {
+        token.strip().upper() for mention in mentions
+        for token in (mention.ticker_symbols or "").split(",") if token.strip()
+    }
     if ticker and ticker.upper() not in assets:
         assets.append(ticker.upper())
     market_observations = []
-    for asset in assets:
-        if not asset.isupper() or len(asset) > 20:
-            continue
-        quote = await get_stock_quote(asset)
+    symbols = [asset for asset in assets if asset.isupper() and len(asset) <= 20][:12]
+    symbols.extend(sorted(context_symbols.difference(symbols))[:12 - len(symbols)])
+    quotes = await asyncio.gather(*(get_stock_quote(symbol) for symbol in symbols), return_exceptions=True)
+    for asset, quote in zip(symbols, quotes):
+        if isinstance(quote, BaseException):
+            quote = None
         if quote:
             market_observations.append({
                 "status": "provider-backed",
@@ -332,7 +369,7 @@ async def live_event_observation(
                 "currency": quote.get("currency"),
                 "timestamp": quote.get("observed_at"),
                 "provider": quote.get("source"),
-                "freshness": "current" if quote.get("observed_at") else "unknown",
+                "freshness": quote_freshness(quote.get("observed_at")),
             })
         else:
             market_observations.append({
@@ -341,8 +378,10 @@ async def live_event_observation(
                 "freshness": "unknown",
             })
     countries = [value for value in (event.country_code, event.region) if value]
-    entities = sorted({impact.entity_name for impact in impacts})
+    entities = sorted({impact.entity_name for impact in impacts} | {mention.name for mention in mentions})
     uncertainty = ["Impact relationships are analytical interpretations and may be incomplete."]
+    if mentions:
+        uncertainty.append("Related symbols come from article mentions or country benchmarks. A mention alone does not establish a price impact.")
     if event.confidence is None:
         uncertainty.append("Event confidence was not provided by the source.")
     return EvidenceObservation(
@@ -376,36 +415,32 @@ async def live_event_observation(
 
 
 @router.get("/feed")
-async def live_event_feed(
-    request: Request,
-    service: LiveEventService = Depends(get_live_event_service),
-):
-    """Server-Sent Events stream of live events (polls every 10s)."""
+async def live_event_feed(request: Request):
+    """Release the database connection between each batch of SSE messages."""
     async def event_generator():
-        last_id = None
-        while True:
-            if await request.is_disconnected():
-                break
+        previous = set()
+        while not await request.is_disconnected():
             try:
-                page = await service.search(
-                    skip=0, limit=20,
-                    sort_by="first_seen_at", sort_desc=True,
-                )
-                items = [LiveEventRead.model_validate(e) for e in page.items]
-                if items:
-                    current_id = items[0].id
-                    if current_id != last_id:
-                        last_id = current_id
-                        for item in items:
-                            yield f"data: {json.dumps(item.model_dump())}\n\n"
+                async with AsyncSessionLocal() as session:
+                    page = await LiveEventService(session).search(
+                        skip=0, limit=20, sort_by="first_seen_at", sort_desc=True,
+                    )
+                    items = [LiveEventRead.model_validate(e) for e in page.items]
+                for item in items:
+                    if item.id not in previous:
+                        yield f"data: {item.model_dump_json()}\n\n"
+                previous = {item.id for item in items}
+                yield ": keep-alive\n\n"
                 await asyncio.sleep(10)
-            except asyncio.CancelledError:
-                break
-            except Exception as exc:
-                logger.warning("SSE feed error (non-fatal): %s", exc)
+            except Exception:
+                logger.exception("SSE poll failed")
+                yield ": retrying\n\n"
                 await asyncio.sleep(5)
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_generator(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/{event_id}", response_model=LiveEventFullRead)
