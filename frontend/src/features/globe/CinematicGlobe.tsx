@@ -419,16 +419,21 @@ export default function CinematicGlobe({ mode = 'world', intentOverride, onSelec
       if (!containerRef.current || !globeRef.current) return
       globe.width(containerRef.current.clientWidth).height(containerRef.current.clientHeight)
     }
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleResize)
+    observer?.observe(containerRef.current)
     window.addEventListener('resize', handleResize)
     handleResize()
 
     return () => {
+      observer?.disconnect()
       window.removeEventListener('resize', handleResize)
       if (frameRef.current) cancelAnimationFrame(frameRef.current)
       if (celestialAnimRef.current) cancelAnimationFrame(celestialAnimRef.current)
       celestialRef.current?.dispose()
       celestialRef.current = null
+      globe.pauseAnimation()
       globe.controls().dispose()
+      globe._destructor?.()
       containerRef.current?.replaceChildren()
       globeRef.current = null
     }
