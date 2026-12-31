@@ -18,7 +18,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     await websocket.accept()
     broadcaster = get_broadcaster()
     subscriptions: dict[str, asyncio.Queue] = {}
-    tasks: list[asyncio.Task] = []
+    tasks: dict[str, asyncio.Task] = {}
 
     async def forward(channel: str, queue: asyncio.Queue) -> None:
         try:
@@ -41,20 +41,28 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             except json.JSONDecodeError:
                 continue
 
+            if not isinstance(data, dict):
+                continue
             msg_type = data.get("type")
 
             if msg_type == "subscribe":
                 channel = data.get("channel", "")
-                if channel and channel not in subscriptions:
+                if not isinstance(channel, str) or channel not in (
+                    "signals", "events", "risk", "forecasts", "live_events", "market_prices", "impacts"
+                ):
+                    await websocket.send_json({"type": "error", "message": "Unknown channel"})
+                    continue
+                if channel not in subscriptions:
                     queue = broadcaster.subscribe(channel)
                     subscriptions[channel] = queue
                     task = asyncio.create_task(forward(channel, queue))
-                    tasks.append(task)
+                    tasks[channel] = task
                     await websocket.send_json({"type": "subscribed", "channel": channel})
 
             elif msg_type == "unsubscribe":
                 channel = data.get("channel", "")
-                if channel in subscriptions:
+                if isinstance(channel, str) and channel in subscriptions:
+                    tasks.pop(channel).cancel()
                     broadcaster.unsubscribe(channel, subscriptions[channel])
                     del subscriptions[channel]
                     await websocket.send_json({"type": "unsubscribed", "channel": channel})
@@ -67,7 +75,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     except Exception:
         logger.exception("WebSocket error")
     finally:
-        for task in tasks:
+        for task in tasks.values():
             task.cancel()
         for channel, queue in subscriptions.items():
             broadcaster.unsubscribe(channel, queue)
