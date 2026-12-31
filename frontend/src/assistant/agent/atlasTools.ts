@@ -220,6 +220,7 @@ export async function executeAtlasToolAsync(
   try {
     if (MARKET_TOOLS.has(name) && ticker) {
       const quoteResponse = await fetch(`/api/market-data/quote/${encodeURIComponent(ticker)}`, { signal })
+      if (quoteResponse.ok === false) throw new Error('Quote unavailable')
       const marketObservation = await quoteResponse.json() as Record<string, unknown>
       return {
         ...localResult,
@@ -228,6 +229,7 @@ export async function executeAtlasToolAsync(
       }
     }
     const response = await fetch(`/api/live-events/observation?${params.toString()}`, { signal })
+    if (response.ok === false) throw new Error('Evidence unavailable')
     const observation = await response.json() as AtlasEvidenceObservation
     let canonicalGraph: Record<string, unknown> | undefined
     if (name === 'trace_market_impact' || name === 'analyze_company_exposure') {
