@@ -36,6 +36,11 @@ export function useAtlasAgent() {
   stateRef.current = state
 
   const executeFallback = useCallback(async (query: string, options?: AtlasExecuteOptions): Promise<AtlasExecution> => {
+    if (options?.evidenceRequest || looksLikeEvidenceQuestion(query)) {
+      const current = stateRef.current
+      const response = answerFromEvidence(current.evidence)
+      return { plan: { query, steps: [], responseHint: response }, ok: true, response, messages: [], providerBacked: false }
+    }
     const current = stateRef.current
     const plan = planAtlasRequest(query, current)
     update({
@@ -83,20 +88,13 @@ export function useAtlasAgent() {
       if (!result.ok) ok = false
     }
 
-    // Evidence questions fall back to a deterministic answer built strictly
-    // from the canonical observation currently displayed (or an explicit
-    // statement that no observation is loaded) instead of a generic hint.
-    const grounded = options?.evidenceRequest || looksLikeEvidenceQuestion(query)
-      ? answerFromEvidence(stateRef.current.evidence)
-      : null
-
     const finalState = stateRef.current
     update({
       execution: ok ? 'idle' : 'degraded',
       executionSteps: plan.steps.map(step => ({ id: step.id, label: step.label, status: ok ? 'complete' : 'failed' })),
       analysis: { ...finalState.analysis, query, status: ok ? 'success' : 'degraded', updatedAt: new Date().toISOString() },
     })
-    return { plan, ok, messages, response: grounded ?? groundedBriefing ?? plan.responseHint, providerBacked: false }
+    return { plan, ok, messages, response: groundedBriefing ?? (ok ? plan.responseHint : messages.join(' ')), providerBacked: false }
   }, [update])
 
   const execute = useCallback(async (query: string, options?: AtlasExecuteOptions): Promise<AtlasExecution> => {
