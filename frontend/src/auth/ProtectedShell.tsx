@@ -44,16 +44,18 @@ export function RequireAuth({ children }: { children: ReactNode }) {
  * public pages never start them.
  */
 export default function ProtectedShell() {
+  return <RequireAuth><WorkspaceProviders /></RequireAuth>
+}
+
+export function WorkspaceProviders() {
   return (
-    <RequireAuth>
-      <WorldProvider>
-        <AtlasProvider>
-          <AssistantStateProvider>
-              <AtlasCommandHandler />
-              <Outlet />
-          </AssistantStateProvider>
-        </AtlasProvider>
-      </WorldProvider>
-    </RequireAuth>
+    <WorldProvider>
+      <AtlasProvider>
+        <AssistantStateProvider>
+          <AtlasCommandHandler />
+          <Outlet />
+        </AssistantStateProvider>
+      </AtlasProvider>
+    </WorldProvider>
   )
 }
