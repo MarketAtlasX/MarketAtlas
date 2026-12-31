@@ -98,7 +98,7 @@ export default function TopStatusBar() {
           <span>{formatCommandTime(now).toUpperCase()}</span>
         </div>
 
-        {/* Account chip + sign-out */}
+         {import.meta.env.MODE === 'publicweb' ? <button onClick={() => navigate('/')} className="text-xs text-[var(--accent)]">Public view</button> : (
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -135,6 +135,7 @@ export default function TopStatusBar() {
           </button>
         </div>
 
+        )}
         <button type="button" onClick={() => setOverlayOpen(!overlayOpen)}
           aria-label={overlayOpen ? 'Close Atlas AI' : 'Open Atlas AI'}
           aria-expanded={overlayOpen}
