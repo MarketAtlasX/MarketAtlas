@@ -7,6 +7,7 @@ reconciled contradictory evidence, and 4 alternative scenarios (Base, Bull, Bear
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -168,11 +169,12 @@ Produce a complete, synthesized final prediction in valid JSON matching this sch
 Return ONLY valid JSON:"""
 
         try:
-            raw_response = self.llm.generate(
-                user_prompt,
-                system_prompt=system_prompt,
-                temperature=0.2,
-                history=ctx.get("conversation_history"),
+            raw_response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.llm.generate, user_prompt, system_prompt=system_prompt,
+                    temperature=0.2, history=ctx.get("conversation_history"),
+                ),
+                timeout=15,
             )
             return self._parse_llm_json(
                 raw_response=raw_response,
@@ -410,6 +412,7 @@ Return ONLY valid JSON:"""
             confidence = 0.55
 
         return FinalPredictionOutput(
+            data_status="simulated",
             prediction_id=str(uuid4()),
             agent="FinalPredictionAgent",
             target=target,
@@ -458,6 +461,7 @@ Return ONLY valid JSON:"""
     ) -> FinalPredictionOutput:
         """Explicit insufficient evidence response when both upstream agents fail or lack data."""
         return FinalPredictionOutput(
+            data_status="unavailable",
             prediction_id=str(uuid4()),
             agent="FinalPredictionAgent",
             target=target,
