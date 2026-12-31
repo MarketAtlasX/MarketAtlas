@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.repositories.entity import EntityRepository
 from app.schemas.market_price import MarketPriceCreate
 
@@ -39,6 +40,8 @@ class MarketDataService:
         interval: str,
         entity_id: int,
     ) -> list[MarketPriceCreate]:
+        if not settings.enable_yfinance:
+            return []
         try:
             import yfinance as yf
         except ImportError:
