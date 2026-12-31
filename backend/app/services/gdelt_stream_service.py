@@ -11,11 +11,12 @@ from typing import Any
 
 import httpx
 
+from app.config import settings
 from app.core.enums import LiveEventStatus
 from app.services.event_broadcaster import EventBroadcaster
+from app.services.official_feeds import FEEDS, fetch_headlines
 from app.services.event_ingestion_service import (
     _classify_event,
-    _fips_to_iso,
     _live_event_subtype,
     _live_event_type,
     _parse_date,
@@ -43,12 +44,36 @@ class GDELTStreamService:
         logger.info("Starting GDELT stream (poll every %ds)", POLL_INTERVAL)
         await self._load_existing_urls()
 
-        while True:
+        async with self._http:
+            next_rss = 0.0
+            while True:
+                now = asyncio.get_running_loop().time()
+                if now >= next_rss:
+                    await self._poll_official_feeds()
+                    next_rss = now + 900
+                try:
+                    await self.poll_once()
+                except httpx.HTTPError as exc:
+                    logger.warning("GDELT is unavailable (%s)", type(exc).__name__)
+                except Exception:
+                    logger.exception("GDELT poll cycle failed")
+                await asyncio.sleep(POLL_INTERVAL)
+
+    async def _poll_official_feeds(self) -> None:
+        sources = await asyncio.gather(
+            *(fetch_headlines(self._http, name) for name in FEEDS), return_exceptions=True,
+        )
+        articles = []
+        for name, result in zip(FEEDS, sources):
+            if isinstance(result, BaseException):
+                logger.warning("%s feed unavailable (%s)", name, type(result).__name__)
+            else:
+                articles.extend(result)
+        for article in sorted(articles, key=lambda row: row["seendate"]):
             try:
-                await self.poll_once()
+                await self._process_article(article)
             except Exception:
-                logger.exception("GDELT poll cycle failed")
-            await asyncio.sleep(POLL_INTERVAL)
+                logger.exception("Failed to process headline from %s", article["domain"])
 
     async def poll_once(self) -> int:
         """Run a single fetch-and-ingest cycle.
@@ -60,8 +85,11 @@ class GDELTStreamService:
         created = 0
         articles = await self._fetch_recent()
         for article in articles:
-            if await self._process_article(article) is not None:
-                created += 1
+            try:
+                if await self._process_article(article) is not None:
+                    created += 1
+            except Exception:
+                logger.exception("Failed to ingest a GDELT article")
         if created:
             logger.info("GDELT batch created %d new events", created)
         return created
@@ -88,7 +116,7 @@ class GDELTStreamService:
             "format": "json",
             "maxrecords": 15,
             "sort": "datedesc",
-            "lastminutes": 10,
+            "timespan": "1h",
         }
         for attempt in range(3):
             resp = await self._http.get(GDELT_URL, params=params)
@@ -105,14 +133,15 @@ class GDELTStreamService:
     async def _process_article(self, article: dict[str, Any]) -> dict[str, Any] | None:
         url = article.get("url", "")
         title = article.get("title", "")
-        if not url or not title:
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")) or not title:
             return None
 
         if url in self._seen_urls:
             return None
-        self._seen_urls.add(url)
-
         event = await self._create_event(article)
+        if len(self._seen_urls) >= 10000:
+            self._seen_urls.clear()
+        self._seen_urls.add(url)
         if event is None:
             return None
 
@@ -130,13 +159,16 @@ class GDELTStreamService:
 
         title = article.get("title", "")[:255]
         content = article.get("content") or article.get("title", "")
-        source = article.get("domain", "gdelt")[:255] or "gdelt"
+        source = (article.get("domain") or "gdelt")[:100] or "gdelt"
         source_url = article.get("url", "")
-        source_country = article.get("sourcecountry", "")
 
         seendate = article.get("seendate", "")
         event_date = _parse_date(seendate) or datetime.utcnow()
         event_type = _classify_event(title, str(content))
+        feed = article.get("feed") if article.get("feed") in FEEDS else "gdelt"
+        if feed == "Federal Reserve":
+            event_type = "economic_data" if "/monetary" in source_url else "regulatory"
+            content = f"United States Federal Reserve. {title}"
 
         async with AsyncSessionLocal() as db:
             event_repo = EventRepository(db)
@@ -149,7 +181,7 @@ class GDELTStreamService:
                 return None
 
             raw_event = await raw_repo.create({
-                "source": "gdelt",
+                "source": feed,
                 "source_url": source_url,
                 "title": title,
                 "description": str(content)[:5000],
@@ -173,33 +205,31 @@ class GDELTStreamService:
             for entity_id in matched:
                 await ee_repo.create_link(event.id, entity_id)
 
-            await db.commit()
+            await db.flush()
 
-            geo = await self._resolve_geo(db, matched, source_country)
+            geo = await self._resolve_geo(db, matched)
 
-            try:
-                live_service = LiveEventService(db)
-                await live_service.create(LiveEventCreate(
-                    title=title,
-                    description=str(content)[:5000],
-                    event_type=_live_event_type(event_type),
-                    sub_type=_live_event_subtype(event_type),
-                    severity=5.0,
-                    status=LiveEventStatus.BREAKING,
-                    source=source,
-                    source_urls=[{"url": source_url}],
-                    lat=geo["lat"],
-                    lng=geo["lng"],
-                    country_code=geo["country_code"],
-                    region=geo["region"],
-                    event_date=event_date,
-                    extra_meta={"raw_event_id": raw_event.id, "provenance_status": "provider-backed"},
-                ))
-            except Exception:
-                logger.exception("Failed to persist live event for '%s'", title)
+            live_service = LiveEventService(db)
+            await live_service.create(LiveEventCreate(
+                title=title,
+                description=str(content)[:5000],
+                event_type=_live_event_type(event_type),
+                sub_type=_live_event_subtype(event_type),
+                severity=5.0,
+                status=LiveEventStatus.BREAKING if feed == "gdelt" else LiveEventStatus.CONFIRMED,
+                source=source,
+                source_urls=[{"url": source_url}],
+                lat=geo["lat"],
+                lng=geo["lng"],
+                country_code=geo["country_code"],
+                region=geo["region"],
+                event_date=event_date,
+                extra_meta={"raw_event_id": raw_event.id, "provenance_status": "provider-backed"},
+            ))
 
-            for entity_id in matched:
-                self._dispatch_analysis(event.id, entity_id)
+            if settings.enable_workers:
+                for entity_id in matched:
+                    self._dispatch_analysis(event.id, entity_id)
 
             raw_event.processed = True
             raw_event.processed_at = datetime.utcnow()
@@ -218,45 +248,27 @@ class GDELTStreamService:
         return None
 
     async def _resolve_geo(
-        self, db: Any, matched_ids: list[int], source_country: str
+        self, db: Any, matched_ids: list[int]
     ) -> dict[str, Any]:
-        """Resolve lat/lng/country for a live event.
-
-        Prefers a matched entity with coordinates (entities carry country
-        centroids / HQ coordinates), falling back to the article's GDELT
-        `sourcecountry` FIPS code mapped to our countries table.
-        """
+        """Only locate matched entities. A publication country is not an event location."""
         from sqlalchemy import select
 
-        from app.models.country import Country
         from app.models.entity import Entity as EntityModel
 
         if matched_ids:
             result = await db.execute(
-                select(EntityModel).where(EntityModel.id.in_(matched_ids))
+                select(EntityModel).where(EntityModel.id.in_(matched_ids)).order_by(EntityModel.id)
             )
-            for entity in result.scalars().all():
-                if entity.latitude is not None and entity.longitude is not None:
-                    return {
-                        "lat": entity.latitude,
-                        "lng": entity.longitude,
-                        "country_code": entity.country_code,
-                        "region": entity.country_code,
-                    }
-
-        country_code = _fips_to_iso(source_country)
-        if country_code:
-            result = await db.execute(select(Country).where(Country.code == country_code))
-            country = result.scalar_one_or_none()
-            if country is not None:
-                return {
-                    "lat": country.latitude,
-                    "lng": country.longitude,
-                    "country_code": country_code,
-                    "region": None,
-                }
-            return {"lat": None, "lng": None, "country_code": country_code, "region": None}
-
+            entities = result.scalars().all()
+            if len({entity.country_code for entity in entities}) == 1:
+                for entity in entities:
+                    if entity.latitude is not None and entity.longitude is not None:
+                        return {
+                            "lat": entity.latitude,
+                            "lng": entity.longitude,
+                            "country_code": entity.country_code,
+                            "region": None,
+                        }
         return {"lat": None, "lng": None, "country_code": None, "region": None}
 
     async def _match_entities(
