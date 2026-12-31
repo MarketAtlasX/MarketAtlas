@@ -24,9 +24,15 @@ class Base(DeclarativeBase):
 # create_all / drop_all.
 # ---------------------------------------------------------------------------
 
+_connect_args = (
+    {"ssl": "require", "server_settings": {"search_path": "marketatlas"}}
+    if settings.db_host.endswith(".pooler.supabase.com") else {}
+)
+
 engine: AsyncEngine = create_async_engine(
     settings.database_url,
     echo=settings.db_echo,
+    connect_args=_connect_args,
     pool_size=settings.db_pool_size,
     max_overflow=settings.db_max_overflow,
     pool_pre_ping=True,
@@ -64,6 +70,7 @@ def ExecutorSessionLocal() -> AsyncSession:
             settings.database_url,
             echo=settings.db_echo,
             poolclass=NullPool,
+            connect_args=_connect_args,
         )
         maker = async_sessionmaker(
             engine,
