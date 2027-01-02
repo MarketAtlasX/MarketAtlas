@@ -1,3 +1,4 @@
+import FeedHealth from './FeedHealth'
 import { ChevronLeft, LogOut, Orbit, UserRound } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
@@ -65,7 +66,7 @@ export default function TopStatusBar() {
       </div>
 
       <div className="flex items-center gap-1 lg:gap-3">
-        {worldState.dataMode === 'live' ? (
+        {import.meta.env.MODE === 'hosted' ? <FeedHealth /> : worldState.dataMode === 'live' ? (
           <div className="hidden md:flex items-center gap-2 px-2.5 py-1.5 border border-[rgba(46,230,168,0.3)] bg-[rgba(46,230,168,0.06)]">
             <StatusDot tone="positive" />
             <span className="text-[11px] font-semibold tracking-[0.2em] text-[var(--positive)]">EVENT FEED</span>
