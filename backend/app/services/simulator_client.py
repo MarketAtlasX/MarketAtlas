@@ -77,8 +77,14 @@ class SimulatorClient:
         return (await self._post("/api/simulation/create", json=scenario)) or {}
 
     async def run_simulation(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = await self._post("/api/simulation/run", json=payload)
-        return result or {}
+        try:
+            return await self._post("/api/simulation/run", json=payload) or {}
+        finally:
+            if self._embedded:
+                # The backend persists the complete result, including the report.
+                from simulator.api.routes import _scenario_store, _store
+                _scenario_store.pop(payload["scenario_id"], None)
+                _store.pop(payload["scenario_id"], None)
 
     async def get_simulation(self, simulation_id: str) -> dict[str, Any]:
         return (await self._get(f"/api/simulation/{simulation_id}")) or {}
