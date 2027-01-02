@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BellRing, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { connected, personalQuote } from '../../api/personalQuotes'
+import { personalCondition } from './personalAlerts'
 import Panel from '../../components/ui/Panel'
 import Badge from '../../components/ui/Badge'
 import {
@@ -14,6 +17,7 @@ import {
   updateAlertRule,
 } from '../../api/profileApi'
 import type {
+  WatchlistMarketQuote,
   WatchlistAlertEvent,
   WatchlistAlertKind,
   WatchlistAlertRule,
@@ -42,6 +46,40 @@ interface WatchlistAlertsPanelProps {
 }
 
 export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: WatchlistAlertsPanelProps) {
+  const hosted = import.meta.env.MODE === 'hosted'
+  const personal = hosted && connected()
+  const [quote, setQuote] = useState<WatchlistMarketQuote>()
+  const [quoteError, setQuoteError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    if (!personal || !ticker) return
+    setQuote(undefined)
+    setQuoteError('')
+    const controller = new AbortController()
+    const read = async () => {
+      if (document.hidden) return
+      try {
+        const next = await personalQuote(ticker, undefined, controller.signal)
+        if (!controller.signal.aborted) {
+          setQuote(next)
+          setQuoteError(next.freshness === 'live' ? '' : 'Waiting for a recent trade.')
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return
+        setQuote(undefined)
+        setQuoteError(err instanceof Error ? err.message : 'Price unavailable.')
+      }
+    }
+    void read()
+    const timer = window.setInterval(read, 30000)
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [personal, ticker, refresh])
+
   const [rules, setRules] = useState<WatchlistAlertRule[]>([])
   const [events, setEvents] = useState<WatchlistAlertEvent[]>([])
   const [scheduler, setScheduler] = useState<WatchlistAlertSchedulerHealth | null>(null)
@@ -86,6 +124,10 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
     }
     if (form.kind === 'percent_move' && amount > 100) {
       setFormError('Percentage threshold must be 100 or less.')
+      return
+    }
+    if (form.kind === 'event_severity' && amount > 10) {
+      setFormError('Severity must be 10 or less.')
       return
     }
     setSubmitting(true)
@@ -155,6 +197,7 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
   }
 
   const runCheck = async () => {
+    setRefresh(value => value + 1)
     setEvaluating(true)
     setNotice(null)
     try {
@@ -163,6 +206,7 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
       setNotice(
         fired.length > 0
           ? `${fired.length} alert${fired.length === 1 ? '' : 's'} triggered for ${ticker}.`
+          : hosted ? 'No new server alerts. Rules without recent matching evidence are skipped.'
           : `No new ${ticker} alert conditions met (checked ${result.evaluated_rules} rule${result.evaluated_rules === 1 ? '' : 's'} across your watchlist).`,
       )
       await load()
@@ -224,6 +268,20 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
             </button>
           </div>
 
+          {hosted && <div className="text-xs leading-relaxed text-[var(--text-mid)]">
+            {personal ? <>
+              <p>Price checks run here every 30 seconds while this panel is visible. Results stay in this tab.</p>
+              <p>{quoteError || (quote?.symbol === ticker ? 'Finnhub · $' + quote.price?.toFixed(2) + ' · ' + new Date(quote.observed_at!).toLocaleTimeString() : 'Checking price…')}</p>
+              <div role="status">{rules.filter(rule => personalCondition(rule, quote)).map(rule =>
+                <p key={rule.id} className="font-semibold text-[var(--warning)]">
+                  {ticker} · {rule.kind.replace(/_/g, ' ')} reached {rule.kind === 'percent_move' ? rule.percent_threshold + '%' : '$' + rule.threshold}
+                </p>)}</div>
+            </> : <Link to={'/markets?symbol=' + encodeURIComponent(ticker)} className="underline text-[var(--accent)]">
+              Connect Finnhub in Markets to check price rules in this panel.
+            </Link>}
+            <p>Scheduled checks use recorded events linked to the asset. Price checks require a fresh personal quote.</p>
+          </div>}
+
           {rules.length === 0 ? (
             <p className="text-[10px] text-[var(--text-lo)]">No alert rules configured for {ticker}.</p>
           ) : (
@@ -243,6 +301,7 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
                           : rule.threshold != null
                             ? ` ${rule.threshold}`
                             : ''}
+                        {rule.direction ? ' · ' + rule.direction : ''}
                       </span>
                       <Badge tone={rule.is_active ? 'positive' : 'neutral'}>
                         {rule.is_active ? 'ACTIVE' : 'PAUSED'}
@@ -348,7 +407,7 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
               </div>
             ) : (
               <div className="text-[9px] font-mono text-[var(--text-lo)]">
-                Scheduler status unavailable. Scheduled evaluation requires Celery worker + beat.
+                Scheduler status unavailable.
               </div>
             )}
           </section>
@@ -375,7 +434,7 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
                 min="0"
                 step="any"
                 value={form.amount}
-                placeholder={form.kind === 'percent_move' ? 'Percent (e.g. 5)' : 'Threshold price'}
+                placeholder={form.kind === 'percent_move' ? 'Percent (e.g. 5)' : form.kind === 'event_severity' ? 'Severity (0–10)' : 'Threshold price'}
                 onChange={e => setForm(prev => ({ ...prev, amount: e.target.value }))}
                 className="border border-[var(--line)] bg-[var(--bg-raised)] px-2 py-1.5 font-mono text-[10px] text-[var(--text-hi)] outline-none focus:border-[rgba(56,232,255,0.45)] placeholder:text-[var(--text-lo)]"
               />
@@ -385,7 +444,7 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
                 onChange={e => setForm(prev => ({ ...prev, direction: e.target.value as '' | 'above' | 'below' }))}
                 className="border border-[var(--line)] bg-[var(--bg-raised)] px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-hi)] outline-none focus:border-[rgba(56,232,255,0.45)]"
               >
-                <option value="">Either direction</option>
+                <option value="">{hosted && form.kind === 'target_price' ? 'At or above' : hosted && form.kind === 'stop_loss' ? 'At or below' : 'Either direction'}</option>
                 <option value="above">Above</option>
                 <option value="below">Below</option>
               </select>
@@ -401,8 +460,8 @@ export default function WatchlistAlertsPanel({ itemId, ticker, onClose }: Watchl
             </div>
             {formError && <div className="mt-2 text-[10px] text-[var(--critical)]">{formError}</div>}
             <p className="mt-2 text-[9px] font-mono text-[var(--text-lo)]">
-              Alerts evaluate against provider-backed prices. If a quote is unavailable, the rule is
-              skipped rather than assumed.
+              {hosted ? 'By default, targets check above and stops check below. Percent moves use the daily change.' :
+                'Alerts evaluate against provider-backed prices. Rules without a quote are skipped.'}
             </p>
           </section>
         </div>
