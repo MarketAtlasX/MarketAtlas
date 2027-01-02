@@ -1,3 +1,4 @@
+import { connected, personalQuote } from '../../api/personalQuotes'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownRight,
@@ -112,7 +113,12 @@ export default function WatchlistSection({ onTradeRequest }: WatchlistSectionPro
     setLoadError(null)
     try {
       const quotes = await getWatchlistQuotes()
-      setItems(quotes)
+      const enriched = connected() ? await Promise.all(quotes.map(async (item, index) => {
+        if (index >= 40 || !['stock', 'etf'].includes(item.asset_type)) return item
+        try { return { ...item, market: await personalQuote(item.ticker) } }
+        catch { return item }
+      })) : quotes
+      setItems(enriched)
       setMarketDegraded(false)
     } catch {
       // Degrade gracefully: fall back to the base CRUD list with explicit
