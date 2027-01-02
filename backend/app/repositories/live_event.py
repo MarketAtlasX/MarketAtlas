@@ -50,7 +50,10 @@ class LiveEventRepository(BaseRepository[LiveEvent]):
         if severity_max is not None:
             query = query.where(self.model.severity <= severity_max)
         if country_code:
-            query = query.where(self.model.country_code == country_code)
+            query = query.where(
+                (self.model.country_code == country_code.upper())
+                | self.model.extra_meta.contains({"analysis": {"country_codes": [country_code.upper()]}})
+            )
         if region:
             query = query.where(self.model.region == region)
         if source:
@@ -67,7 +70,7 @@ class LiveEventRepository(BaseRepository[LiveEvent]):
 
         sort_col = getattr(self.model, sort_by, self.model.first_seen_at)
         order_fn = desc if sort_desc else asc
-        query = query.order_by(order_fn(sort_col)).offset(skip).limit(limit)
+        query = query.order_by(order_fn(sort_col).nulls_last(), self.model.id).offset(skip).limit(limit)
 
         result = await self.session.execute(query)
         return list(result.scalars().all())
@@ -96,7 +99,10 @@ class LiveEventRepository(BaseRepository[LiveEvent]):
         if severity_max is not None:
             query = query.where(self.model.severity <= severity_max)
         if country_code:
-            query = query.where(self.model.country_code == country_code)
+            query = query.where(
+                (self.model.country_code == country_code.upper())
+                | self.model.extra_meta.contains({"analysis": {"country_codes": [country_code.upper()]}})
+            )
         if keyword:
             query = query.where(
                 self.model.title.ilike(f"%{keyword}%")
