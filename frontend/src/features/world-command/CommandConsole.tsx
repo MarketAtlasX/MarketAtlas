@@ -15,7 +15,7 @@ export type ConsoleTab = 'events' | 'propagation' | 'analysis' | 'memory' | 'com
 const BASE_TABS: { key: ConsoleTab; label: string; icon: React.ReactNode }[] = [
   { key: 'events', label: 'LIVE EVENTS', icon: <Radio size={11} /> },
   { key: 'propagation', label: 'PROPAGATION', icon: <Waypoints size={11} /> },
-  { key: 'analysis', label: 'AI ANALYSIS', icon: <Sparkles size={11} /> },
+  { key: 'analysis', label: import.meta.env.MODE === 'hosted' ? 'ANALYSIS' : 'AI ANALYSIS', icon: <Sparkles size={11} /> },
   { key: 'memory', label: 'WORLD MEMORY', icon: <Database size={11} /> },
   { key: 'command', label: 'ATLAS', icon: <Brain size={11} /> },
 ]
@@ -46,7 +46,7 @@ export default function CommandConsole({ initialTab = 'events', onSelectEvent, e
   )
   // The events tab gives the focused event's market-impact strip a little more
   // room; every other tab keeps its existing height.
-  const bodyHeight = isCommand ? 'h-64' : tab === 'events' ? 'h-32' : 'h-24'
+  const bodyHeight = isCommand ? 'h-72' : tab === 'events' || tab === 'memory' ? 'h-32' : 'h-24'
 
   return (
     <section className="shrink-0 border-t border-[var(--line)] bg-[rgba(4,8,12,0.85)] backdrop-blur-md px-3 py-2">
