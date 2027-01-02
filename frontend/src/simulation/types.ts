@@ -294,6 +294,7 @@ export interface SimulationRunRecord {
     simulation_id: string
     status: string
     summary: Record<string, unknown>
+    report?: SimulationReport
     chief_report?: ChiefReport
     portfolio_impact?: PortfolioImpact
   } | null
