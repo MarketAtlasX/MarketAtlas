@@ -1,3 +1,4 @@
+import { disconnect } from '../api/personalQuotes'
 /**
  * Single source of truth for the browser-side auth session.
  *
@@ -44,6 +45,7 @@ export function setToken(token: string, persist = true): void {
 }
 
 export function clearToken(): void {
+  disconnect()
   localStorage.removeItem('marketatlas_conversation_id')
   localStorage.removeItem(TOKEN_KEY)
   sessionStorage.removeItem(TOKEN_KEY)
