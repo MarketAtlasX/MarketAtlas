@@ -4,13 +4,13 @@ import { WorldProvider } from '../stores/WorldStore'
 import AgentStatusMatrix from '../features/world-command/AgentStatusMatrix'
 
 describe('AgentStatusMatrix', () => {
-  it('renders the AI network header with consensus', () => {
+  it('renders the scenario agent header with consensus', () => {
     render(
       <WorldProvider>
         <AgentStatusMatrix />
       </WorldProvider>,
     )
-    expect(screen.getByText('AI Network')).toBeInTheDocument()
+    expect(screen.getByText('Scenario agents')).toBeInTheDocument()
     expect(screen.getByText(/Consensus/)).toBeInTheDocument()
   })
 
@@ -20,6 +20,6 @@ describe('AgentStatusMatrix', () => {
         <AgentStatusMatrix />
       </WorldProvider>,
     )
-    expect(screen.getAllByText(/ACTIVE|ANALYZING\.\.\.|NEW INSIGHT/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/READY|ANALYZING\.\.\.|NEW INSIGHT/).length).toBeGreaterThan(0)
   })
 })
