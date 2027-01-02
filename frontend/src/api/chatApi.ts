@@ -109,8 +109,6 @@ export function resetConversation(): void {
 }
 
 export async function sendChat(query: string): Promise<ChatResponse> {
-  const online = await backendOnline()
-  if (!online) throw new Error('Atlas intelligence unavailable: backend is offline')
   try {
     const token = getToken()
     if (!token) throw new Error('Sign in to use ATLAS')
