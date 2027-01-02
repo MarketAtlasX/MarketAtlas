@@ -193,17 +193,35 @@ export function WorldProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WorldStoreState>(initial)
 
   useEffect(() => {
-    const controller = new AbortController()
+    let controller: AbortController | undefined
     const publicWeb = ['publicweb', 'hosted'].includes(import.meta.env.MODE)
-    const timeout = window.setTimeout(() => controller.abort(), publicWeb ? 13000 : 4000)
     const load = () => {
+    controller?.abort()
+    const request = new AbortController()
+    controller = request
+    const timeout = window.setTimeout(() => request.abort(), publicWeb ? 30000 : 4000)
+    if (import.meta.env.MODE === 'hosted') {
+      void fetch('/api/world-state/global-risk', { signal: request.signal }).then(r => r.json()).then(data => {
+        if (request.signal.aborted || !Number.isFinite(data.composite_risk)) return
+        const drivers = ['geopolitical', 'economic', 'market', 'infrastructure'].map(name => ({
+          entity: name.charAt(0).toUpperCase() + name.slice(1),
+          score: Math.round(100 * data[name + '_risk']),
+        })).filter(d => Number.isFinite(d.score)).sort((a,b) => b.score - a.score)
+        const score = Math.round(data.composite_risk * 100)
+        setState(current => ({ ...current, worldRisk: {
+          score, drivers, modeled: true,
+          level: score >= 75 ? 'CRITICAL' : score >= 60 ? 'HIGH' : score >= 40 ? 'ELEVATED' : 'LOW',
+        } }))
+      }).catch(() => {})
+    }
 
     // Bootstrap from the canonical live-event feed, not the raw `/api/events`
     // store: only live events carry the coordinates/country the timeline needs
     // to focus the globe, so raw rows would render as an all-disabled feed.
-    fetch('/api/live-events?limit=40', { signal: controller.signal })
+    fetch('/api/live-events?limit=40', { signal: request.signal })
       .then(response => (response.ok ? response.json() as Promise<{ items?: ApiEvent[] }> : null))
       .then(payload => {
+        if (request.signal.aborted) return
         const items = payload?.items ?? []
         if (items.length === 0) return
         const liveEvents = items
@@ -229,7 +247,7 @@ export function WorldProvider({ children }: { children: ReactNode }) {
             ...current,
             events: merged.slice(0, MAX_EVENTS),
             dataMode: 'live',
-            updatedAt: current.updatedAt ?? new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
           }
         })
       })
@@ -245,8 +263,7 @@ export function WorldProvider({ children }: { children: ReactNode }) {
     const refresh = publicWeb ? window.setInterval(load, 300000) : undefined
     return () => {
       window.clearInterval(refresh)
-      window.clearTimeout(timeout)
-      controller.abort()
+      controller?.abort()
     }
   }, [])
 
