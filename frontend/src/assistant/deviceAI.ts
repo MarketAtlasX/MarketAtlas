@@ -5,6 +5,21 @@ export function closeDeviceAI() {
   worker = null
 }
 
+// The small model can loop or run out of tokens. Keep a brief, complete
+// answer without splitting decimal values or treating every dot as a stop.
+export function briefAnswer(raw: string): string {
+  const text = raw.trim()
+  if (!Intl.Segmenter) return text
+  const parts = new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)
+  const complete = new Set<string>()
+  for (const { segment } of parts) {
+    const sentence = segment.trim()
+    if (/[.!?]["'”’)]?$/.test(sentence)) complete.add(sentence)
+    if (complete.size === 3) break
+  }
+  return complete.size ? [...complete].join(' ') : text
+}
+
 export function generateAnswer(prompt: string, status: (value: string) => void): Promise<string> {
   return new Promise((resolve, reject) => {
     status('Preparing on-device AI…')
@@ -21,7 +36,7 @@ export function generateAnswer(prompt: string, status: (value: string) => void):
       if (data.loading) status('Loading ' + data.loading + '…')
       if (data.ready) status('Writing an answer on this device…')
       if (Number.isFinite(data.progress)) status(`Loading model · ${data.progress}%`)
-      if (data.answer) { clearTimeout(timer); resolve(data.answer) }
+      if (data.answer) { clearTimeout(timer); resolve(briefAnswer(data.answer)) }
     }
     engine.postMessage({ prompt })
   })
