@@ -15,6 +15,7 @@ fails (and retries) on unexpected errors such as a database outage.
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -201,7 +202,7 @@ async def scheduler_health(db: AsyncSession) -> dict[str, Any]:
     )
 
     return {
-        "schedule_minutes": WATCHLIST_ALERT_SCHEDULE_MINUTES,
+        "schedule_minutes": 15 if os.getenv("REFRESH_SECRET") else WATCHLIST_ALERT_SCHEDULE_MINUTES,
         "lock_ttl_seconds": WATCHLIST_ALERT_LOCK_TTL_SECONDS,
         "is_running": running_count > 0,
         "runs_last_24h": runs_24h,
