@@ -39,14 +39,9 @@ async def refresh():
         stream = GDELTStreamService(get_broadcaster())
         async with stream._http:
             await stream._load_existing_urls()
-            feeds, gdelt = await asyncio.gather(
-                stream._poll_official_feeds(), asyncio.wait_for(stream.poll_once(), timeout=12),
-                return_exceptions=True,
-            )
-            if isinstance(feeds, BaseException):
-                raise feeds
-            feeds["GDELT"] = ({"status": "failed"} if isinstance(gdelt, BaseException)
-                              else {"status": "checked", "inserted": gdelt})
+            # Hosted ingestion uses direct publishers. The standalone worker
+            # retains its optional GDELT integration outside the function budget.
+            feeds = await stream._poll_official_feeds()
         async with AsyncSessionLocal() as db:
             await db.execute(text("""
                 UPDATE refresh_state SET details=jsonb_build_object(
