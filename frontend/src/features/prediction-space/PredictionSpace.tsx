@@ -370,7 +370,7 @@ export default function PredictionSpace({
                       <div className="h-1.5 w-1.5 rounded-full bg-[var(--positive)] pulse-dot" style={{ animationDelay: '0.6s' }} />
                     </div>
                     <p className="text-[10px] text-[var(--text-mid)] tracking-wider">
-                      ORCHESTRATING MULTI-AGENT SYNTHESIS FOR {activeTicker}...
+                      CHECKING AVAILABLE EVIDENCE FOR {activeTicker}...
                     </p>
                     <div className="w-full space-y-2 mt-1">
                       <ProgressBar value={0} shimmer className="h-1" />
@@ -384,6 +384,10 @@ export default function PredictionSpace({
               {error && !isLoading && (
                 <Panel glow="critical">
                   <div className="flex flex-col items-center gap-2 py-3">
+                    {activeTicker && <>
+                      <a className="text-sm text-[var(--accent)]" href={'/markets?symbol=' + encodeURIComponent(activeTicker)}>View {activeTicker} market chart ↗</a>
+                      <a className="text-xs underline" href={'/simulator?description=' + encodeURIComponent('Assess a supply disruption affecting ' + activeTicker)}>Model a hypothetical disruption</a>
+                    </>}
                     <AlertTriangle size={18} className="text-[var(--critical)]" />
                     <p className="text-[10px] text-[var(--text-mid)] text-center">{error}</p>
                     <button
