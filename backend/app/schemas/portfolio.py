@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -52,8 +52,19 @@ class SimulationCreate(BaseModel):
     scenario: dict[str, Any] = Field(
         default_factory=dict, description="Scenario payload for the simulator"
     )
-    horizons: Optional[list[int]] = None
+    horizons: Optional[list[Annotated[int, Field(ge=1, le=3650)]]] = Field(default=None, max_length=12)
     monte_carlo_runs: int = Field(default=100, ge=1, le=1000)
+
+    @field_validator("scenario")
+    @classmethod
+    def bounded_scenario(cls, value: dict) -> dict:
+        days = value.get("duration_days", 365)
+        if type(days) is not int or not 1 <= days <= 3650:
+            raise ValueError("Duration must be between 1 and 3650 days")
+        events = value.get("injected_events", value.get("events", []))
+        if not isinstance(events, list) or len(events) > 100:
+            raise ValueError("Provide at most 100 events")
+        return value
 
 
 class SimulationRead(BaseModel):
