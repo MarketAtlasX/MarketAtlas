@@ -14,6 +14,7 @@ export interface LiveEvent {
   type: LiveEventType
   severity: number
   headlineSource?: string
+  mentionedCountries?: string[]
   /** Backend-provided coordinates, or `null` when the source omitted them. */
   lat: number | null
   lng: number | null
