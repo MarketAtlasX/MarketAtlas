@@ -3,7 +3,9 @@ import { Play, Plus, X, AlertTriangle, RotateCcw } from 'lucide-react'
 import type { Scenario, InjectedEvent, Assumption } from '../types'
 
 interface ScenarioEditorProps {
-  onRun: (scenario: Scenario) => void
+  initialAllocation?: Record<string, number>
+  busy?: boolean
+  onRun: (scenario: Scenario, weights: Record<string, number>) => void
   initialText?: string
 }
 
@@ -28,14 +30,14 @@ function roundAllocation(alloc: Record<string, number>): Record<string, number> 
   )
 }
 
-export default function ScenarioEditor({ onRun, initialText }: ScenarioEditorProps) {
+export default function ScenarioEditor({ onRun, initialText, initialAllocation = DEFAULT_ALLOCATION, busy }: ScenarioEditorProps) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState(initialText || '')
   const [events, setEvents] = useState<InjectedEvent[]>([])
   const [assumptions, setAssumptions] = useState<Assumption[]>([])
   const [durationDays, setDurationDays] = useState(365)
   const [uncertainty, setUncertainty] = useState(0.3)
-  const [allocation, setAllocation] = useState<Record<string, number>>({ ...DEFAULT_ALLOCATION })
+  const [allocation, setAllocation] = useState<Record<string, number>>({ ...initialAllocation })
   const [newEvent, setNewEvent] = useState({ title: '', type: 'default', severity: 0.5, countries: '' })
   const [newAssumption, setNewAssumption] = useState({ description: '', probability: 0.5, category: 'general' })
 
@@ -44,7 +46,7 @@ export default function ScenarioEditor({ onRun, initialText }: ScenarioEditorPro
   }, [])
 
   const resetAllocation = useCallback(() => {
-    setAllocation({ ...DEFAULT_ALLOCATION })
+    setAllocation({ ...initialAllocation })
   }, [])
 
   const addEvent = useCallback(() => {
@@ -93,8 +95,9 @@ export default function ScenarioEditor({ onRun, initialText }: ScenarioEditorPro
       created_at: new Date().toISOString(),
       tags: [],
     }
-    onRun(scenario)
-  }, [title, description, events, assumptions, durationDays, uncertainty, onRun])
+    const total = Object.values(allocation).reduce((sum, value) => sum + value, 0)
+    if (total > 0) onRun(scenario, Object.fromEntries(Object.entries(allocation).map(([k, v]) => [k, v / total])))
+  }, [title, description, events, assumptions, durationDays, uncertainty, onRun, allocation])
 
   const totalAllocation = Object.values(allocation).reduce((a, b) => a + b, 0)
 
@@ -103,11 +106,12 @@ export default function ScenarioEditor({ onRun, initialText }: ScenarioEditorPro
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold text-white">Scenario Builder</h2>
         <button
+          disabled={busy || totalAllocation <= 0}
           onClick={handleRun}
           className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
         >
           <Play className="w-4 h-4" />
-          Run Simulation
+          {busy ? 'Running…' : 'Run Simulation'}
         </button>
       </div>
 
@@ -173,7 +177,8 @@ export default function ScenarioEditor({ onRun, initialText }: ScenarioEditorPro
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+          <p className="mb-3 text-xs text-gray-400">Running saves these weights to the selected portfolio and normalizes the total to 100%.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
             {Object.entries(allocation).map(([sector, value], idx) => (
               <div key={sector}>
                 <div className="flex items-center justify-between text-xs mb-1">
@@ -184,7 +189,7 @@ export default function ScenarioEditor({ onRun, initialText }: ScenarioEditorPro
                   <input
                     type="range"
                     min={0}
-                    max={0.6}
+                    max={1}
                     step={0.01}
                     value={value}
                     onChange={e => setSector(sector, Number(e.target.value))}
