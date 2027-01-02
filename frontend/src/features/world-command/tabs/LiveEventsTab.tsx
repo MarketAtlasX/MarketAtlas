@@ -214,7 +214,7 @@ export default function LiveEventsTab({ onSelectEvent, evidence, selectedEvent, 
                 <Badge tone={TYPE_TONE[e.type]}>{e.type.toUpperCase()}</Badge>
                 <span className="ml-auto inline-flex items-center gap-1">
                   {!e.headlineSource && <StatusDot tone={severityTone(e.severity)} pulse={e.severity >= 7 && status === 'LIVE'} />}
-                  <Badge tone={statusTone(status)}>{status}</Badge>
+                  <Badge tone={statusTone(status)}>{e.headlineSource && status === 'STALE' ? 'EARLIER' : status}</Badge>
                 </span>
               </div>
               <p className="text-xs leading-snug text-[var(--text-hi)] line-clamp-3">{e.title}</p>
