@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { closeDeviceAI, generateAnswer } from '../assistant/deviceAI'
+import { briefAnswer, closeDeviceAI, generateAnswer } from '../assistant/deviceAI'
 
 afterEach(() => {
   closeDeviceAI()
@@ -21,4 +21,10 @@ it('delivers the question to the worker and handles progress and replies', async
   worker.onmessage({ data: { failed: true } })
   await expect(next).rejects.toThrow('unavailable')
   expect(worker.terminate).toHaveBeenCalledOnce()
+})
+
+it('keeps complete sentences, numbers and short labels without repeating unfinished text', () => {
+  const answer = 'The rate is 3.5%. The rate is 3.5%. Demand may change. The next'
+  expect(briefAnswer(answer)).toBe('The rate is 3.5%. Demand may change.')
+  expect(briefAnswer('No matching stories')).toBe('No matching stories')
 })
