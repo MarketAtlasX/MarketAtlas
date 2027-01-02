@@ -29,6 +29,7 @@ from app.schemas.live_event import (
 )
 from app.schemas.observation import EvidenceObservation, ObservationProvenance, ObservationSource
 from app.schemas.pagination import PaginatedResponse
+from app.services.headline_evidence import country_for, analyze, reported_link
 from app.services.auth_service import get_current_user
 from app.services.financial_data_service import quote_freshness, get_stock_quote
 from app.services.live_event_service import LiveEventService, get_live_event_service
@@ -118,7 +119,7 @@ async def list_live_events(
     source: Optional[str] = Query(None),
     keyword: Optional[str] = Query(None),
     sector: Optional[str] = Query(None),
-    sort_by: str = Query("first_seen_at", alias="sortBy"),
+    sort_by: str = Query("event_date", alias="sortBy"),
     sort_desc: bool = Query(True, alias="sortDesc"),
     service: LiveEventService = Depends(get_live_event_service),
 ):
@@ -163,17 +164,18 @@ async def live_event_observation(
     article records. It intentionally returns an unavailable envelope when the
     database has no matching evidence instead of inventing an observation.
     """
+    place = country_for(query) if query and not ticker and not country_code else None
     page = None if event_id else await service.search(
         skip=0,
         limit=10,
-        country_code=country_code,
-        keyword=query or ticker,
-        sort_by="first_seen_at",
+        country_code=country_code or place,
+        keyword=None if place else query or ticker,
+        sort_by="event_date",
         sort_desc=True,
     )
     observation_query = query or ticker or country_code
     if page is not None and not page.items:
-        raw_events = await EventRepository(db).search_by_keyword(observation_query, limit=1) if observation_query else []
+        raw_events = await EventRepository(db).search_by_keyword(observation_query, limit=1) if observation_query and not country_code and not place else []
         if raw_events:
             raw_event = raw_events[0]
             source = ObservationSource(
@@ -275,6 +277,26 @@ async def live_event_observation(
     event_payload = LiveEventFullRead.model_validate(event).model_dump(mode="json")
     if (event.extra_meta or {}).get("raw_event_id") and event.severity == 5:
         event_payload["severity"] = None
+    analysis = (event.extra_meta or {}).get("analysis")
+    first_link = (event.source_urls or [{}])[0]
+    primary = (first_link.get("url") if isinstance(first_link, dict) else first_link) or ""
+    if not analysis and (event.extra_meta or {}).get("raw_event_id"):
+        analysis = analyze(event.title, event.source, primary or "", event.event_date,
+                           [event.country_code] if event.country_code else [])
+    confidence = analysis["coverage"] if analysis else event.confidence
+    if analysis:
+        event_payload["confidence"] = confidence
+        event_payload["analysis"] = analysis
+        claim = reported_link(event.title, event.source, primary)
+        if claim:
+            causal_edges.append(claim)
+        for channel in analysis["channels"]:
+            causal_edges.append({
+                "source": channel["subject"], "source_type": "entity",
+                "target": channel["mechanism"], "target_type": "entity",
+                "kind": "hypothesis", "evidence_ref": f'{event.source} · “{channel["trigger"]}”',
+                "source_url": primary,
+            })
     impact_payloads = [
             {
                 "entity_id": impact.entity_id,
@@ -333,9 +355,15 @@ async def live_event_observation(
         known_urls.add(url)
         sources.append(ObservationSource(
             reference=f"event:{event.id}:source:{len(sources)}",
-            url=url, title=event.title, provider=event.source,
+            url=url, title=event.title, provider=event.source, published_at=reported_at.isoformat(),
             fetched_at=event.first_seen_at.isoformat(),
         ))
+    for related in (analysis or {}).get("related", []):
+        sources.append(ObservationSource(
+            reference=f"related:{related['domain']}", url=related["url"], title=related["title"],
+            provider=related["domain"], published_at=related["seendate"],
+        ))
+    assets.extend(symbol for symbol in (analysis or {}).get("companies", []) if symbol not in assets)
     mentions = []
     if known_urls:
         result = await db.execute(
@@ -382,7 +410,10 @@ async def live_event_observation(
     uncertainty = ["Impact relationships are analytical interpretations and may be incomplete."]
     if mentions:
         uncertainty.append("Related symbols come from article mentions or country benchmarks. A mention alone does not establish a price impact.")
-    if event.confidence is None:
+    if analysis:
+        countries = list(dict.fromkeys(countries + analysis["country_codes"]))
+        uncertainty.append("Confidence measures evidence coverage (six checks). Similar headlines are not independent verification. Market effects are hypotheses.")
+    if confidence is None:
         uncertainty.append("Event confidence was not provided by the source.")
     return EvidenceObservation(
         status=status,
@@ -398,17 +429,17 @@ async def live_event_observation(
         causal_chain=causal_edges,
         provenance=ObservationProvenance(
             provider=event.source,
-            observed_at=event.updated_at.isoformat(),
-            confidence=event.confidence,
+            observed_at=reported_at.isoformat(),
+            confidence=confidence,
             references=[str(event.id), *(source.reference for source in sources if source.reference)],
         ),
-        confidence=event.confidence,
+        confidence=confidence,
         uncertainty=uncertainty,
         provider_status={
             "events": status,
             "sources": "live" if sources else "unavailable",
             "market_data": "live" if any(item["status"] == "provider-backed" for item in market_observations) else "unavailable",
-            "causal_graph": "live" if causal_edges else "degraded",
+            "causal_graph": "live" if impacts else "degraded",
         },
         limitations=uncertainty,
     )
