@@ -6,7 +6,7 @@ import { DEFAULT_ALLOCATION } from '../ScenarioEditor'
 
 interface PortfolioManagerProps {
   selectedId: string | null
-  onSelect: (portfolio: Portfolio) => void
+  onSelect: (portfolio: Portfolio | null) => void
 }
 
 export default function PortfolioManager({ selectedId, onSelect }: PortfolioManagerProps) {
@@ -53,13 +53,14 @@ export default function PortfolioManager({ selectedId, onSelect }: PortfolioMana
   }, [newName, onSelect])
 
   const handleDelete = useCallback(async (portfolio: Portfolio) => {
+    if (!window.confirm("Delete this portfolio and its saved simulations?")) return
     setError(null)
     try {
       await deletePortfolio(portfolio.id)
       setPortfolios(prev => prev.filter(p => p.id !== portfolio.id))
       if (selectedId === portfolio.id) {
         const remaining = portfolios.filter(p => p.id !== portfolio.id)
-        onSelect(remaining[0] ?? ({} as Portfolio))
+        onSelect(remaining[0] ?? null)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to delete portfolio')
