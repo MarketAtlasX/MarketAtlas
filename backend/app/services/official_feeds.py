@@ -12,6 +12,12 @@ from defusedxml.ElementTree import fromstring
 FEEDS = {
     "France 24": "https://www.france24.com/en/rss",
     "France 24 Africa": "https://www.france24.com/en/africa/rss",
+    "France 24 Americas": "https://www.france24.com/en/americas/rss",
+    "France 24 Asia": "https://www.france24.com/en/asia-pacific/rss",
+    "BBC Europe": "https://feeds.bbci.co.uk/news/world/europe/rss.xml",
+    "BBC India": "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml",
+    "The Hindu": "https://www.thehindu.com/news/national/feeder/default.rss",
+    "Indian Express": "https://indianexpress.com/section/business/feed/",
     "BBC World": "https://feeds.bbci.co.uk/news/world/rss.xml",
     "BBC Business": "https://feeds.bbci.co.uk/news/business/rss.xml",
     "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml",
@@ -39,8 +45,12 @@ def parse_headlines(source: str, document: bytes) -> list[dict]:
             continue
         # Extract place names, discarding the publisher's summary.
         summary = re.sub("<[^>]+>", " ", unescape(item.findtext("description") or ""))[:800]
+        places = countries(summary)
+        # Country-specific sections are explicit topic tags, unlike a publisher's HQ.
+        if source in {"BBC India", "The Hindu"} and "IN" not in places:
+            places.append("IN")
         articles.append({
-            "places": countries(summary),
+            "places": places,
             "title": title, "url": url, "domain": source, "feed": source,
             "seendate": published.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
