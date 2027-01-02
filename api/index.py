@@ -1,11 +1,15 @@
 """Hosted API. The outer app owns lifespan so no daemon workers are launched."""
 import asyncio
 import logging
+import os
+import secrets
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
 from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,8 +52,17 @@ async def handle(scope, receive, send):
     if path in ("/api/index", "/api/index/"):
         route = parse_qs(scope["query_string"].decode()).get("_route", [""])[0]
         path = "/health" if route == "health" else "/api/" + route
+    if path == "/api/refresh":
+        secret = os.getenv("REFRESH_SECRET")
+        auth = Headers(scope=scope).get("authorization", "")
+        if scope["method"] != "POST" or not secret or not secrets.compare_digest(
+            auth.encode(), f"Bearer {secret}".encode()
+        ):
+            return await JSONResponse({"detail": "Forbidden"}, 403)(scope, receive, send)
+        await asyncio.wait_for(refresh(), timeout=45)
+        return await JSONResponse({"ok": True})(scope, receive, send)
     await serve({**scope, "path": path}, receive, send)
-    if scope["method"] == "GET" and path.rstrip("/") in ("/api/live-events", "/api/v1/live-events"):
+    if not os.getenv("REFRESH_SECRET") and scope["method"] == "GET" and path.rstrip("/") in ("/api/live-events", "/api/v1/live-events"):
         try:
             await asyncio.wait_for(refresh(), timeout=40)
         except Exception:
