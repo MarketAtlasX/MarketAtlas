@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.services.headline_evidence import POINTS, analyze, related_reports
 from app.core.enums import LiveEventStatus
 from app.services.event_broadcaster import EventBroadcaster
 from app.services.official_feeds import FEEDS, fetch_headlines
@@ -59,21 +60,30 @@ class GDELTStreamService:
                     logger.exception("GDELT poll cycle failed")
                 await asyncio.sleep(POLL_INTERVAL)
 
-    async def _poll_official_feeds(self) -> None:
+    async def _poll_official_feeds(self) -> dict:
+        stats = {}
         sources = await asyncio.gather(
             *(fetch_headlines(self._http, name) for name in FEEDS), return_exceptions=True,
         )
         articles = []
         for name, result in zip(FEEDS, sources):
             if isinstance(result, BaseException):
+                stats[name] = {"status": "failed"}
                 logger.warning("%s feed unavailable (%s)", name, type(result).__name__)
             else:
+                stats[name] = {"status": "ok" if result else "empty", "received": len(result),
+                               "latest": max((a["seendate"] for a in result), default=None),
+                               "inserted": 0, "errors": 0}
                 articles.extend(result)
-        for article in sorted(articles, key=lambda row: row["seendate"]):
+        for article in sorted(articles, key=lambda row: row["seendate"], reverse=True):
             try:
-                await self._process_article(article)
+                article["related"] = related_reports(article, articles)
+                if await self._process_article(article):
+                    stats[article["domain"]]["inserted"] += 1
             except Exception:
+                stats[article["domain"]]["errors"] += 1
                 logger.exception("Failed to process headline from %s", article["domain"])
+        return stats
 
     async def poll_once(self) -> int:
         """Run a single fetch-and-ingest cycle.
@@ -96,15 +106,13 @@ class GDELTStreamService:
 
     async def _load_existing_urls(self) -> None:
         from app.database import AsyncSessionLocal
-        from app.repositories.event import EventRepository
+        from app.models.event import Event
+        from sqlalchemy import select
 
         try:
             async with AsyncSessionLocal() as db:
-                repo = EventRepository(db)
-                events = await repo.get_all(limit=5000)
-                for ev in events:
-                    if ev.source_url:
-                        self._seen_urls.add(ev.source_url)
+                urls = await db.scalars(select(Event.source_url).order_by(Event.id.desc()).limit(5000))
+                self._seen_urls.update(url for url in urls if url)
             logger.info("Loaded %d existing event URLs for dedup", len(self._seen_urls))
         except Exception:
             logger.exception("Failed to load existing URLs")
@@ -163,7 +171,9 @@ class GDELTStreamService:
         source_url = article.get("url", "")
 
         seendate = article.get("seendate", "")
-        event_date = _parse_date(seendate) or datetime.utcnow()
+        event_date = _parse_date(seendate)
+        if not event_date or event_date > datetime.utcnow():
+            return None
         event_type = _classify_event(title, str(content))
         feed = article.get("feed") if article.get("feed") in FEEDS else "gdelt"
         if feed == "Federal Reserve":
@@ -207,7 +217,15 @@ class GDELTStreamService:
 
             await db.flush()
 
-            geo = await self._resolve_geo(db, matched)
+            analysis = analyze(title, source, source_url, event_date if feed != "gdelt" else None,
+                               ["US"] if feed == "Federal Reserve" else article.get("places", []),
+                               article.get("related", []))
+            codes = analysis["country_codes"]
+            # A centroid is a country reference, never a precise incident location.
+            geo = {"lat": None, "lng": None, "country_code": None, "region": None}
+            if len(codes) == 1:
+                _, lat, lng = POINTS[codes[0]]
+                geo.update(lat=lat, lng=lng, country_code=codes[0])
 
             live_service = LiveEventService(db)
             await live_service.create(LiveEventCreate(
@@ -217,6 +235,7 @@ class GDELTStreamService:
                 sub_type=_live_event_subtype(event_type),
                 severity=5.0,
                 status=LiveEventStatus.BREAKING if feed == "gdelt" else LiveEventStatus.CONFIRMED,
+                confidence=analysis["coverage"],
                 source=source,
                 source_urls=[{"url": source_url}],
                 lat=geo["lat"],
@@ -224,7 +243,7 @@ class GDELTStreamService:
                 country_code=geo["country_code"],
                 region=geo["region"],
                 event_date=event_date,
-                extra_meta={"raw_event_id": raw_event.id, "provenance_status": "provider-backed"},
+                extra_meta={"analysis": analysis, "raw_event_id": raw_event.id, "provenance_status": "provider-backed"},
             ))
 
             if settings.enable_workers:
