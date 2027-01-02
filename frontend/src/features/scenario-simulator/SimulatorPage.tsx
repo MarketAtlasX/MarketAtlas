@@ -14,7 +14,7 @@ const SCENARIOS: Record<string, string> = {
 export default function SimulatorPage() {
   const [searchParams] = useSearchParams()
   const scenario = searchParams.get('scenario')
-  const initialScenarioText = scenario && SCENARIOS[scenario] ? SCENARIOS[scenario] : ''
+  const initialScenarioText = scenario && SCENARIOS[scenario] ? SCENARIOS[scenario] : (searchParams.get('description') ?? '').slice(0, 1500)
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-command">
