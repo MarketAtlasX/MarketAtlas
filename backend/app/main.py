@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -214,10 +215,17 @@ async def chat_websocket(websocket: WebSocket):
 async def health_check() -> dict:
     """Deep health check — verifies DB connectivity and service status."""
     db_ok = False
+    scheduled = bool(os.getenv("REFRESH_SECRET"))
+    refresh = "unknown"
     try:
         async with AsyncSessionLocal() as session:
             await session.execute(text("SELECT 1"))
             db_ok = True
+            if scheduled:
+                recent = await session.scalar(text(
+                    "SELECT last_run > now() - interval '35 minutes' FROM refresh_state WHERE name='feeds'"
+                ))
+                refresh = "recent attempt" if recent else "overdue"
     except Exception:
         pass
 
@@ -236,6 +244,11 @@ async def health_check() -> dict:
         "version": settings.api_version,
         "checks": {
             "database": "ok" if db_ok else "down",
+            **({
+                "feed_refresh": refresh,
+                "browser_ai": "optional on-device model",
+                "browser_markets": "TradingView charts and personal Finnhub quotes",
+            } if scheduled else {}),
             "redis": "ok" if redis_ok else "unavailable",
             "quotes": "configured" if settings.alpha_vantage_api_key or settings.enable_yfinance else "disabled",
             "workers": "enabled" if settings.enable_workers else "disabled",
