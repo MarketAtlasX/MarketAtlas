@@ -222,10 +222,14 @@ async def health_check() -> dict:
             await session.execute(text("SELECT 1"))
             db_ok = True
             if scheduled:
-                recent = await session.scalar(text(
-                    "SELECT last_run > now() - interval '35 minutes' FROM refresh_state WHERE name='feeds'"
-                ))
-                refresh = "recent attempt" if recent else "overdue"
+                details = await session.scalar(text("""
+                    SELECT details FROM refresh_state WHERE name='feeds'
+                    AND (details->>'checked_at')::timestamptz > now()-interval '35 minutes'
+                """))
+                providers = (details or {}).get("providers", {})
+                working = sum(bool(p.get("received", 0) > p.get("errors", 0) or p.get("inserted"))
+                              for p in providers.values())
+                refresh = f"{working}/{len(providers)} feeds returned articles" if working else "overdue or unavailable"
     except Exception:
         pass
 
@@ -239,7 +243,7 @@ async def health_check() -> dict:
     is_mock = isinstance(llm, MockLLM)
 
     return {
-        "status": "healthy" if db_ok else "degraded",
+        "status": "healthy" if db_ok and (not scheduled or refresh.endswith("articles")) else "degraded",
         "service": "MarketAtlas",
         "version": settings.api_version,
         "checks": {
