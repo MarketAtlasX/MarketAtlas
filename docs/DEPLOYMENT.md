@@ -13,9 +13,11 @@ CREATE TABLE marketatlas.challenges (
     id text PRIMARY KEY, answer text NOT NULL, expires_at timestamptz NOT NULL
 );
 CREATE TABLE marketatlas.refresh_state (
-    name text PRIMARY KEY, last_run timestamptz NOT NULL
+    name text PRIMARY KEY, last_run timestamptz NOT NULL, details jsonb
 );
 ```
+
+For existing hosted databases run `ALTER TABLE marketatlas.refresh_state ADD COLUMN IF NOT EXISTS details jsonb` before release. GET /api/refresh/status shows the last completed run, timestamps, counts and errors per feed. The 15-minute scheduler checks publisher RSS feeds in parallel with GDELT. Earlier stories retain their original publication times. A country tag can refer to any country mentioned in a headline or summary. Map points represent country centroids. The evidence score counts six signals in the report, including a similar headline on another domain when available. It does not estimate truth or forecast returns. Keyword rules suggest possible transmission channels. A causal effect requires separate evidence.
 
 Run backend/seed_real.py against the new database. Verify /health, /api/live-events, /api/graph-engine/health and /api/world-state/summary after deployment. Test account creation and a portfolio simulation. Run automated database tests only against an isolated test database.
 
