@@ -63,3 +63,11 @@ def test_reported_causes_are_explicit_and_attributed():
     assert not reported_link("Markets fall after summit", "Publisher", url)
     assert not reported_link("Security forces meet for talks", "Publisher", url)
     assert not reported_link("Could the storm cause outages?", "Publisher", url)
+
+
+def test_country_section_tags_survive_without_headline_country():
+    rss = b"""<rss><channel><item><title>Central bank announces rate cut</title>
+    <link>https://www.bbc.com/news/test</link><pubDate>Thu, 01 Jan 2026 10:00:00 GMT</pubDate>
+    </item></channel></rss>"""
+    assert parse_headlines("BBC India", rss)[0]["places"] == ["IN"]
+    assert parse_headlines("BBC World", rss)[0]["places"] == []
