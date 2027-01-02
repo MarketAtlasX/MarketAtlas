@@ -101,7 +101,7 @@ describe('AuthPage (login mode)', () => {
       data: { captcha_id: 'cap-1', svg: '<svg>challenge</svg>', kind: 'sum', expires_in: 300 },
     })
     renderAt('/login', <AuthPage mode="login" />)
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/auth/captcha', { timeout: 8000 }))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/auth/captcha', { timeout: 30000 }))
     expect(await screen.findByText('Enter the sum shown on the left.')).toBeInTheDocument()
     expect(screen.getByText('Welcome back')).toBeInTheDocument()
   })
