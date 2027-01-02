@@ -22,6 +22,7 @@ export default function PropagationTab() {
 
   return (
     <div className="h-full flex items-center gap-6 overflow-x-auto px-1">
+      <span className="text-[10px] text-[var(--warning)]">Illustrative links</span>
       {chains.map((chain, i) => (
         <div key={i} className="flex items-center gap-2 flex-shrink-0">
           {chain.map((node, j) => {
