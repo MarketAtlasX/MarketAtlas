@@ -220,7 +220,7 @@ export default function LiveEventsTab({ onSelectEvent, evidence, selectedEvent, 
               <p className="text-xs leading-snug text-[var(--text-hi)] line-clamp-3">{e.title}</p>
               <div className="flex items-center justify-between mt-2 gap-2">
                 <span className="text-[9px] font-mono text-[var(--text-lo)] uppercase tracking-wider truncate">
-                  {location ?? 'LOCATION UNAVAILABLE'}
+                  {location ?? (e.mentionedCountries?.length ? e.mentionedCountries.slice(0, 3).join(' · ') : 'LOCATION UNAVAILABLE')}
                   {age ? ` · ${age}` : ''}
                 </span>
                 <span className="max-w-[48%] truncate text-[9px] font-mono shrink-0" style={{ color: e.headlineSource ? 'var(--text-mid)' : e.severity >= 7 ? 'var(--critical)' : 'var(--warning)' }}>
