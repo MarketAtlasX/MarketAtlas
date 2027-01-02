@@ -46,7 +46,9 @@ class SimulationService:
 
         run = SimulationRun(
             portfolio_id=portfolio.id,
-            scenario=payload.get("scenario") or {},
+            scenario={**(payload.get("scenario") or {}),
+                      "horizons": payload.get("horizons"),
+                      "monte_carlo_runs": payload.get("monte_carlo_runs", 100)},
             status="queued",
         )
         self.db.add(run)
@@ -93,6 +95,11 @@ class SimulationService:
 
             run_payload = {
                 "scenario_id": scenario_id,
+                "horizons": scenario.get("horizons") or sorted({
+                    d for d in (7, 30, 90, 180, 365, int(scenario.get("duration_days", 365)))
+                    if d <= int(scenario.get("duration_days", 365))
+                }),
+                "monte_carlo_runs": scenario.get("monte_carlo_runs", 100),
                 "portfolio_allocation": allocation,
                 "sector_data": sector_snapshot.get("sectors", {}),
             }
