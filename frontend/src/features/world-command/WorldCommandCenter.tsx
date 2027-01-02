@@ -64,7 +64,7 @@ export default function WorldCommandCenter() {
 
   useEffect(() => {
     const t = searchParams.get('tab')
-    if (t) setConsoleTab(tabFromParam(t))
+    setConsoleTab(tabFromParam(t))
   }, [searchParams])
 
   useEffect(() => {
@@ -194,6 +194,7 @@ export default function WorldCommandCenter() {
             )}
           </div>
           <CommandConsole
+            key={searchParams.toString()}
             initialTab={consoleTab}
             onSelectEvent={handleSelectEvent}
             evidence={atlasState.evidence}
