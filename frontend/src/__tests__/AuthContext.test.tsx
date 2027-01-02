@@ -88,12 +88,12 @@ describe('AuthContext', () => {
     )
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'))
     expect(screen.getByTestId('user')).toHaveTextContent('Atlas')
-    expect(get).toHaveBeenCalledWith('/auth/me', { timeout: 8000 })
+    expect(get).toHaveBeenCalledWith('/auth/me', { timeout: 30000 })
   })
 
   it('drops a stale stored token when /auth/me rejects', async () => {
     localStorage.setItem('marketatlas_token', 'stale-jwt')
-    get.mockRejectedValue(new Error('401'))
+    get.mockRejectedValue({ response: { status: 401 } })
 
     render(
       <AuthProvider>
@@ -102,6 +102,14 @@ describe('AuthContext', () => {
     )
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated'))
     expect(localStorage.getItem('marketatlas_token')).toBeNull()
+  })
+
+  it('retains a stored token after a temporary network failure', async () => {
+    localStorage.setItem('marketatlas_token', 'stored-jwt')
+    get.mockRejectedValue(new Error('timeout'))
+    render(<AuthProvider><Probe /></AuthProvider>)
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated'))
+    expect(localStorage.getItem('marketatlas_token')).toBe('stored-jwt')
   })
 
   it('login stores the token and sets the user', async () => {
