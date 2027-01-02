@@ -10,7 +10,7 @@ export default function AgentStatusMatrix() {
   return (
     <div className="h-full flex flex-col p-3 gap-2 overflow-y-auto">
       <div className="flex items-center justify-between px-1">
-        <span className="panel-title">AI Network</span>
+        <span className="panel-title">Scenario agents</span>
         <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-mid)]">
           Consensus
           <span className={`font-mono font-semibold ${avgConsensus == null ? 'text-[var(--text-lo)]' : 'text-[var(--positive)]'}`}>
@@ -19,6 +19,7 @@ export default function AgentStatusMatrix() {
         </div>
       </div>
 
+      <a className="text-xs text-[var(--accent)]" href="/simulator">Run a simulation to view agent reports ↗</a>
       <div className="space-y-1.5">
         {state.agents.map(agent => {
           const def = AGENT_DEFINITIONS.find(a => a.name === agent.name)
@@ -34,7 +35,7 @@ export default function AgentStatusMatrix() {
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-medium text-[var(--text-hi)]">{agent.name}</span>
                   <span className="text-[9px] font-mono" style={{ color: agentColor(agent.name) }}>
-                    {isAnalyzing ? 'ANALYZING...' : hasInsight ? 'NEW INSIGHT' : 'ACTIVE'}
+                    {isAnalyzing ? 'ANALYZING...' : hasInsight ? 'NEW INSIGHT' : 'READY'}
                   </span>
                 </div>
                 <p className="text-[9px] text-[var(--text-lo)] truncate">{def?.role}</p>
