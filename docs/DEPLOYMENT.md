@@ -19,7 +19,11 @@ CREATE TABLE marketatlas.refresh_state (
 
 Run backend/seed_real.py against the new database. Verify /health, /api/live-events, /api/graph-engine/health and /api/world-state/summary after deployment. Test account creation and a portfolio simulation. Run automated database tests only against an isolated test database.
 
-The globe polls every five minutes. Feed requests can trigger ingestion and alert evaluation once per ten minutes while the app is active. World risk uses the latest 50 stored events. Continuous workers, Redis, the standalone vector memory service and WebSocket progress require additional infrastructure. Free plan limits apply. Use the persistent setup below for continuous jobs.
+The globe polls every five minutes. Supabase Cron calls POST /api/refresh every 15 minutes via pg_net. Set REFRESH_SECRET in Vercel and store the matching bearer token in Supabase Vault as marketatlas_feed_refresh. Keep the token out of job text. Monitor net._http_response for HTTP failures and /health for the age of the latest attempt. Without REFRESH_SECRET, visits to the live feed trigger refresh at most once per ten minutes.
+
+ATLAS can run SmolLM2 in a browser worker after opt-in. The initial download needs access to Hugging Face and the WebAssembly runtime. Commands remain available without downloading the model. Server LLM and quote checks in /health describe separate integrations. TradingView charts can be delayed. A user can connect a personal Finnhub key for supported quotes in the current tab. The server cannot evaluate price alerts from a browser-only key.
+
+World risk uses the latest 50 stored events. Continuous workers, Redis, the standalone vector memory service and WebSocket progress require additional infrastructure. Free plan limits apply. Use the persistent setup below for continuous jobs.
 
 ## Persistent Docker deployment
 
