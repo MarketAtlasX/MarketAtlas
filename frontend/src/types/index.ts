@@ -60,6 +60,7 @@ export interface AgentStatus {
 }
 
 export interface WorldRisk {
+  modeled?: boolean
   score: number
   level: 'LOW' | 'ELEVATED' | 'HIGH' | 'CRITICAL'
   drivers: { entity: string; score: number }[]
