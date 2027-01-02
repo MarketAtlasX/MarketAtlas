@@ -80,15 +80,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     let cancelled = false
     api
-      .get<AuthUser>('/auth/me', { timeout: 8000 })
+      .get<AuthUser>('/auth/me', { timeout: 30000 })
       .then(response => {
         if (cancelled) return
         setUser(response.data)
         setStatus('authenticated')
       })
-      .catch(() => {
+      .catch(error => {
         if (cancelled) return
-        clearToken()
+        if (isAxiosError(error) && error.response?.status === 401 && getToken() === token) clearToken()
         setStatus('unauthenticated')
       })
     return () => {
