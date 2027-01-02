@@ -14,7 +14,7 @@ import ConfidencePanel from './ConfidencePanel'
 import ReportViewer from './ReportViewer'
 import PortfolioManager from './PortfolioManager'
 import {
-  createSimulationRun, getSimulationRun, listSimulationRuns,
+  createSimulationRun, getSimulationRun, listSimulationRuns, updatePortfolio,
   createSimulationWebSocket,
 } from './api'
 import type {
@@ -64,12 +64,28 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
     return () => { ws.close() }
   }, [])
 
-  const handleSelectPortfolio = useCallback((p: Portfolio) => {
+  useEffect(() => {
+    let active = true
+    listSimulationRuns().then(runs => { if (active) setRunHistory(runs) })
+      .catch(() => { if (active) setError('Unable to load saved simulations.') })
+    return () => { active = false }
+  }, [])
+
+  const openRun = useCallback((run: SimulationRunRecord) => {
+    setCurrentRun(run)
+    setCurrentReport(run.result?.report ?? null)
+    setPortfolioImpact(run.result?.portfolio_impact ?? null)
+    setTab('simulation')
+  }, [])
+
+  const handleSelectPortfolio = useCallback((p: Portfolio | null) => {
+    setCurrentRun(null)
+    setCurrentReport(null)
     setPortfolio(p)
     setTab('editor')
   }, [])
 
-  const handleRun = useCallback(async (scenario: Scenario) => {
+  const handleRun = useCallback(async (scenario: Scenario, allocation: Record<string, number>) => {
     if (!portfolio) {
       setError('Create or select a portfolio before running a simulation')
       return
@@ -83,6 +99,8 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
     setPortfolioImpact(null)
 
     try {
+      const saved = await updatePortfolio(portfolio.id, { allocation })
+      setPortfolio(saved)
       const run = await createSimulationRun(portfolio.id, {
         title: scenario.title,
         description: scenario.description,
@@ -97,15 +115,8 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
         throw new Error(run.error || 'Simulation failed')
       }
 
-      setCurrentRun(run)
-      const refreshed = await getSimulationRun(run.id)
-      setCurrentRun(refreshed)
-      setPortfolioImpact(refreshed.result?.portfolio_impact ?? null)
-
-      const history = await listSimulationRuns()
-      setRunHistory(history)
-
-      setTab('simulation')
+      openRun(run)
+      setRunHistory(previous => [run, ...previous.filter(item => item.id !== run.id)])
     } catch (err) {
       let msg = 'Simulation failed'
       if (err && typeof err === 'object' && 'response' in err) {
@@ -120,22 +131,21 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
     } finally {
       setLoading(false)
     }
-  }, [portfolio])
+  }, [portfolio, openRun])
 
   const handleRefresh = useCallback(async () => {
     if (!currentRun) return
     setLoading(true)
     try {
       const run = await getSimulationRun(currentRun.id)
-      setCurrentRun(run)
-      setPortfolioImpact(run.result?.portfolio_impact ?? null)
-    } catch { /* ignore */ }
+      openRun(run)
+    } catch { setError('Unable to refresh this simulation.') }
     setLoading(false)
-  }, [currentRun])
+  }, [currentRun, openRun])
 
   return (
-    <div className="flex h-full">
-      <div className="w-48 bg-gray-900 border-r border-gray-800 p-4 flex flex-col gap-2">
+    <div className="flex h-full flex-col md:flex-row">
+      <div className="md:w-48 shrink-0 bg-gray-900 border-r border-gray-800 p-2 flex md:flex-col gap-2 overflow-x-auto">
         <button
           onClick={() => setTab('editor')}
           className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
@@ -180,7 +190,7 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
+      <div className="flex-1 min-w-0 overflow-y-auto p-2 md:p-6">
         {error && (
           <div className="mb-4 px-4 py-3 bg-red-900/50 border border-red-800 rounded-lg text-sm text-red-300">
             {error}
@@ -196,9 +206,21 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
 
         {tab === 'editor' && (
           <div className="space-y-6">
-            <PortfolioManager selectedId={portfolio?.id ?? null} onSelect={handleSelectPortfolio} />
+            <fieldset disabled={loading} className="min-w-0">
+              <PortfolioManager selectedId={portfolio?.id ?? null} onSelect={handleSelectPortfolio} />
+            </fieldset>
+            {portfolio && runHistory.some(r => r.portfolio_id === portfolio.id && r.result) && (
+              <details className="rounded border border-gray-700 p-3 text-sm">
+                <summary className="cursor-pointer">Saved simulations</summary>
+                {runHistory.filter(r => r.portfolio_id === portfolio.id && r.result).map(r =>
+                  <button key={r.id} onClick={() => openRun(r)} disabled={loading}
+                    className="block w-full border-t border-gray-700 py-3 text-left text-teal-300">
+                    {String(r.scenario.title || 'Simulation')} · {new Date(r.created_at).toLocaleString()}
+                  </button>)}
+              </details>
+            )}
             {portfolio ? (
-              <ScenarioEditor onRun={handleRun} initialText={initialScenarioText} />
+              <ScenarioEditor key={portfolio.id} initialAllocation={portfolio.allocation.allocation} busy={loading} onRun={handleRun} initialText={initialScenarioText} />
             ) : (
               <p className="text-sm text-gray-500">Create or select a portfolio to get started.</p>
             )}
@@ -207,7 +229,7 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
 
         {tab === 'simulation' && currentRun && (
           <div className="space-y-8">
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className="bg-gray-900 rounded-lg p-4">
                 <h3 className="text-lg font-semibold text-white mb-2">Status</h3>
                 <span className="text-2xl font-bold text-green-400">{currentRun.status}</span>
@@ -232,7 +254,7 @@ export default function SimulationView({ initialScenarioText = '' }: SimulationV
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
               {currentRun.result?.chief_report && (
                 <AgentPanel chiefReport={currentRun.result.chief_report} />
               )}
