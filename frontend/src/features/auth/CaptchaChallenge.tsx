@@ -31,7 +31,7 @@ export default function CaptchaChallenge({ onChallenge, refreshToken }: CaptchaC
     setLoading(true)
     setError(null)
     try {
-      const { data } = await api.get<CaptchaPayload>('/auth/captcha', { timeout: 8000 })
+      const { data } = await api.get<CaptchaPayload>('/auth/captcha', { timeout: 30000 })
       setChallenge(data)
       onChallenge(data.captcha_id)
     } catch {
