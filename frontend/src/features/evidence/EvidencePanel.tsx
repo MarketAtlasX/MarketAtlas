@@ -56,14 +56,14 @@ function EmptyNote({ children }: { children: string }) {
   )
 }
 
-function ConfidenceRow({ confidence }: { confidence: number | null | undefined }) {
+function ConfidenceRow({ confidence, derived }: { derived?: boolean; confidence: number | null | undefined }) {
   if (typeof confidence !== 'number' || !Number.isFinite(confidence)) {
     return <Field label="CONFIDENCE" value={null} fallback={UNAVAILABLE} />
   }
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[9px] tracking-wider">
-        <span className="text-[var(--text-lo)]">CONFIDENCE</span>
+        <span className="text-[var(--text-lo)]">{derived ? 'EVIDENCE COVERAGE' : 'CONFIDENCE'}</span>
         <span className="text-[var(--text-hi)]">{(confidence * 100).toFixed(0)}%</span>
       </div>
       <ProgressBar value={confidence * 100} color={confidence >= 0.7 ? 'var(--positive)' : confidence >= 0.4 ? 'var(--warning)' : 'var(--critical)'} />
@@ -297,7 +297,10 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
   const { selection, status, observation, error, refreshing, lastUpdatedAt } = evidence
   const meta = evidenceStatusMeta(observation?.status)
   // Recorded causal relationships only — derived from the exact envelope.
-  const causal = observation ? buildCausalChain(observation) : null
+  const analysis = observation?.event?.analysis as { checks: string[], country_codes: string[] } | undefined
+  const reported = observation?.causal_chain?.filter(link => link.kind === 'reported') ?? []
+  const inferred = observation?.causal_chain?.filter(link => link.kind === 'hypothesis') ?? []
+  const causal = observation ? buildCausalChain({ ...observation, causal_chain: observation.causal_chain?.filter(link => link.kind !== 'hypothesis' && link.kind !== 'reported') }) : null
   const causalSummary = causal ? summarizeCausalChain(causal) : null
   // A refresh failure on an already-displayed observation: keep the evidence,
   // but state plainly that the refresh did not succeed.
@@ -359,7 +362,11 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
           </div>
         )}
 
-        {status === 'ready' && observation && (
+        {status === 'ready' && observation && import.meta.env.MODE === 'hosted' && !observation.event && observation.status === 'unavailable' ? (
+          <Panel title={selection ?? 'Coverage'}>
+            <p className="text-xs leading-relaxed text-[var(--text-mid)]">No matching publisher reports for {selection} in the current collection. Select a headline below to see its source and analysis.</p>
+          </Panel>
+        ) : status === 'ready' && observation && (
           <>
             {/* ── Status / freshness / provider ─────────────────────────── */}
             <Panel
@@ -371,9 +378,18 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
               <div className="space-y-1.5">
                 <Field label="FRESHNESS" value={observation.freshness?.toUpperCase()} />
                 <Field label="PROVIDER" value={observation.provenance?.provider} />
-                <Field label="OBSERVED AT" value={formatTimestamp(observation.provenance?.observed_at)} />
-                <Field label="LAST UPDATED" value={formatTimestamp(lastUpdatedAt)} />
-                <ConfidenceRow confidence={observation.confidence ?? observation.provenance?.confidence} />
+                <Field label={analysis ? 'PUBLISHED' : 'OBSERVED AT'} value={formatTimestamp(observation.provenance?.observed_at)} />
+                <Field label={analysis ? 'LAST CHECKED' : 'LAST UPDATED'} value={formatTimestamp(lastUpdatedAt)} />
+                <ConfidenceRow derived={!!analysis} confidence={observation.confidence ?? observation.provenance?.confidence} />
+                {analysis && <div className="text-[10px] leading-relaxed text-[var(--text-mid)]">
+                  <p>Confidence in the available evidence · {analysis.checks.length}/6 checks. This is a completeness score. Accuracy and price direction remain unverified.</p>
+                  <details><summary className="cursor-pointer text-[var(--accent)]">How this score works</summary>
+                    {['publisher', 'source link', 'publication date', 'country', 'company or topic', 'similar independent headline'].map(key =>
+                      <div key={key}>{analysis.checks.includes(key) ? '✓' : '–'} {key}</div>)}
+                    <p>Similar headlines from another publisher may share a source.</p>
+                  </details>
+                  {analysis.country_codes.length > 0 && <p>Countries mentioned · {analysis.country_codes.join(', ')}</p>}
+                </div>}
                 {(refreshing || refreshError) && (
                   <div className="flex items-start gap-1.5 pt-1" data-testid="evidence-refresh-state">
                     {refreshing ? (
@@ -408,7 +424,7 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
                     <p className="text-[10px] leading-snug text-[var(--text-mid)]">{observation.event.description}</p>
                   )}
                   <Field label="TYPE" value={typeof observation.event.event_type === 'string' ? observation.event.event_type.toUpperCase() : null} />
-                  <Field label="SEVERITY" value={observation.event.severity != null ? String(observation.event.severity) : null} />
+                  {(!analysis || observation.event.severity != null) && <Field label="SEVERITY" value={observation.event.severity != null ? String(observation.event.severity) : null} />}
                   <Field label="EVENT STATUS" value={typeof observation.event.status === 'string' ? observation.event.status.toUpperCase() : null} />
                   <Field label="EVENT DATE" value={formatTimestamp(observation.event.event_date)} />
                   <Field label="ENTITIES" value={(observation.entities ?? []).join(', ') || null} />
@@ -420,6 +436,21 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
             </Panel>
 
             {/* ── Causal intelligence: EVENT → IMPACT → ASSET → MARKET ──── */}
+            {reported.length > 0 && <Panel title="Reported cause and effect">
+              {reported.map((link, index) => <div key={index} className="space-y-2 text-[11px] leading-relaxed">
+                <p>{link.source} → {link.target}</p>
+                <a className="text-[var(--accent)] underline" href={link.source_url} target="_blank" rel="noopener noreferrer">{link.evidence_ref} ↗</a>
+                <p className="text-[var(--text-mid)]">Extracted from the headline. Check the original report for context.</p>
+              </div>)}
+            </Panel>}
+            {inferred.length > 0 && <Panel title="Possible market effects">
+              <p className="text-[10px] text-[var(--warning)]">Rule-based hypotheses · No price move established</p>
+              {inferred.map((link, index) => <div key={index} className="mt-2 space-y-1 rounded border border-[var(--line)] p-2 text-[11px] leading-relaxed">
+                <p className="text-[var(--accent)]">{link.evidence_ref} → {link.source}</p>
+                <p>{link.target}</p>
+              </div>)}
+            </Panel>}
+            {((!reported.length && !inferred.length) || !!causal?.hops.length) && (
             <Panel title={`Causal Intelligence · ${causal?.hops.length ?? 0}`}>
               <p className="text-[9px] leading-snug text-[var(--text-lo)]" data-testid="causal-chain-path">
                 EVENT → IMPACT → AFFECTED ENTITY/ASSET → MARKET OBSERVATION
@@ -463,6 +494,7 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
                 </>
               )}
             </Panel>
+            )}
 
             {/* ── Sources / provenance ──────────────────────────────────── */}
             <Panel title={`Sources · ${(observation.sources ?? []).length}`}>
@@ -480,7 +512,7 @@ export default function EvidencePanel({ evidence, onAskAtlas, onSelectEntity, on
                   <span className="text-[9px] tracking-wider text-[var(--text-lo)]">PROVENANCE REFERENCES</span>
                   <div className="flex flex-wrap gap-1 mt-1">
                     {(observation.provenance?.references ?? []).map(reference => (
-                      <span key={reference} className="text-[8px] font-mono px-1 py-0.5 rounded border border-[var(--line)] text-[var(--text-mid)]">
+                      <span key={reference} className="break-all text-[8px] font-mono px-1 py-0.5 rounded border border-[var(--line)] text-[var(--text-mid)]">
                         {reference}
                       </span>
                     ))}
