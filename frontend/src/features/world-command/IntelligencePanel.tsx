@@ -50,7 +50,7 @@ export default function IntelligencePanel() {
     <div className="h-full flex flex-col gap-3 p-3 overflow-y-auto">
       <Panel
         title={entity}
-        right={<Badge tone={risk >= 75 ? 'critical' : risk >= 55 ? 'warning' : 'positive'}>GEOPOLITICAL</Badge>}
+        right={<Badge tone={risk >= 75 ? 'critical' : risk >= 55 ? 'warning' : 'positive'}>{ws || !state.worldRisk.modeled ? 'SAMPLE' : 'WORLD MODEL'}</Badge>}
         glow={risk >= 75 ? 'critical' : undefined}
         corners
       >
@@ -71,7 +71,7 @@ export default function IntelligencePanel() {
       </Panel>
 
       <Panel
-        title="Active Events"
+        title={entity === 'WORLD' || liveEvents.length ? 'Active Events' : 'Recent global events'}
         right={<Badge tone={eventsAreLive ? 'positive' : 'neutral'}>{eventsAreLive ? 'LIVE' : 'SIMULATED'}</Badge>}
       >
         <div className="space-y-2">
@@ -95,7 +95,13 @@ export default function IntelligencePanel() {
         </div>
       </Panel>
 
-      <Panel title="Market Impact" right={<Badge tone="neutral">SIMULATED</Badge>}>
+      {import.meta.env.MODE === 'hosted' ? <Panel title="Explore markets">
+        <div className="flex flex-wrap gap-2">
+          {(related.length ? related : ['NVDA', 'AAPL', 'XOM', 'GLD']).map(symbol =>
+            <button key={symbol} className="rounded border border-[var(--line)] px-3 py-2 text-xs text-[var(--accent)]"
+              onClick={() => navigate('/markets?symbol=' + (symbol === 'TSMC' ? 'TSM' : symbol === 'GC' ? 'GLD' : symbol))}>{symbol}</button>)}
+        </div>
+      </Panel> : <Panel title="Market Impact" right={<Badge tone="neutral">SIMULATED</Badge>}>
         <div className="space-y-1.5">
           {signals.map(s => (
             <div
@@ -136,7 +142,7 @@ export default function IntelligencePanel() {
         >
           VIEW REASONING GRAPH <ArrowRight size={12} />
         </button>
-      </Panel>
+      </Panel>}
     </div>
   )
 }
