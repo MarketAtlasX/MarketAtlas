@@ -49,6 +49,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    worker: { format: 'es' },
     build: {
       chunkSizeWarningLimit: 600,
     },
