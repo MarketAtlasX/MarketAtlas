@@ -223,9 +223,14 @@ export function buildEvidenceBriefing(
   }
 
   // Causal relationships — recorded links only, never inferred causality.
-  const causal = observation.causal_chain ?? []
+  const hypotheses = observation.causal_chain?.filter(link => link.kind === 'hypothesis') ?? []
+  if (hypotheses.length) {
+    sections.push(['POSSIBLE EFFECTS · RULE-BASED HYPOTHESES',
+      ...hypotheses.map(link => `- ${link.evidence_ref} → ${link.source} → ${link.target}`)].join('\n'))
+  }
+  const causal = observation.causal_chain?.filter(link => link.kind !== 'hypothesis') ?? []
   if (causal.length) {
-    const lines = causal.map(link => `- ${causalLines(link)}`)
+    const lines = causal.map(link => link.kind === 'reported' ? `- Publisher claim · ${link.source} → ${link.target} (${link.evidence_ref})` : `- ${causalLines(link)}`)
     lines.push(
       '- These are the relationships recorded in the canonical evidence (each with its recorded source, target, type, confidence, and evidence reference). They must be distinguished from unsupported inference: the evidence does not establish causality beyond these recorded links, and an event and a market moving at similar times is not treated as a cause.',
     )
