@@ -9,17 +9,20 @@ function edgeLabel(edge: CanonicalCausalEdge, nodes: Map<string, string>): strin
 }
 
 export default function GraphPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setParams] = useSearchParams()
   const requested = (searchParams.get('entity') ?? 'NVDA').toUpperCase()
+  const [ticker, setTicker] = useState(requested)
   const [graph, setGraph] = useState<CanonicalCausalSubgraph | null>(null)
   const [selectedEdge, setSelectedEdge] = useState<CanonicalCausalEdge | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
+    setTicker(requested)
     setGraph(null)
     setSelectedEdge(null)
     void fetchCanonicalCausalSubgraph(requested, controller.signal)
       .then(next => {
+        if (controller.signal.aborted) return
         setGraph(next)
         setSelectedEdge(next.edges[0] ?? null)
       })
@@ -31,14 +34,23 @@ export default function GraphPage() {
   const nodes = graph?.nodes ?? []
   const edges = graph?.edges ?? []
 
+  const illustrative = edges.some(edge => edge.provider === 'seed-data')
   return (
-    <div className="h-full flex flex-col p-4 gap-3 overflow-hidden bg-command">
+    <div className="h-full flex flex-col p-4 gap-3 overflow-y-auto bg-command">
       <div className="shrink-0">
         <h1 className="text-lg font-semibold tracking-wide text-[var(--text-hi)]">GRAPH ANALYSIS</h1>
-        <p className="text-[10px] font-mono text-[var(--text-mid)]">CANONICAL EVIDENCE GRAPH · EVENT · IMPACT · COMPANY · ASSET</p>
+        <p className="text-[10px] font-mono text-[var(--text-mid)]">{illustrative ? 'Illustrative relationships only. No recorded chain was found for this symbol.' : 'EVENT · IMPACT · COMPANY · ASSET'}</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-3 flex-1 min-h-0">
+      <form className="flex gap-2 text-sm" onSubmit={e => {
+        e.preventDefault()
+        if (ticker.trim()) setParams({ entity: ticker.trim() })
+      }}>
+        <input aria-label="Stock symbol" maxLength={15} className="min-w-0 border border-[var(--line)] rounded px-2 py-1" value={ticker}
+          onChange={e => setTicker(e.target.value.toUpperCase().replace(/[^A-Z0-9.-]/g, ''))} />
+        <button className="rounded bg-[var(--accent)] px-3 text-black">Explore</button>
+      </form>
+      <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-3 shrink-0">
         <div className="flex flex-col gap-3 min-h-0 overflow-y-auto">
           <Panel title={`CAUSAL MAP · ${requested}`} corners>
             {graph?.status !== 'supported' ? (
@@ -85,7 +97,7 @@ export default function GraphPage() {
           )}
         </div>
 
-        <Panel title="CANONICAL INTELLIGENCE SUBGRAPH" corners>
+        <Panel title={illustrative ? "EXAMPLE NETWORK" : "EVIDENCE NETWORK"} corners>
           {graph?.status !== 'supported' ? (
             <div className="flex h-full items-center justify-center text-[10px] text-[var(--text-lo)]">{graph?.limitations?.[0] ?? 'Loading canonical evidence...'}</div>
           ) : (
