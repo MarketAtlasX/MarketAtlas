@@ -71,6 +71,8 @@ export interface ObservationImpact {
 }
 
 export interface CausalLink {
+  kind?: 'hypothesis' | 'reported' | 'observed'
+  source_url?: string
   source?: string | null
   source_type?: string | null
   target?: string | null
