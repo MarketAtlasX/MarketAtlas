@@ -81,7 +81,7 @@ export default function TopStatusBar() {
         )}
 
         <div className="hidden lg:flex items-center gap-2 px-2.5 py-1.5 border border-[var(--line)]">
-          <span className="text-[10px] uppercase tracking-[0.15em] text-[var(--text-mid)]">World Risk</span><span className="text-[9px] text-[var(--warning)]">SAMPLE</span>
+          <span className="text-[10px] uppercase tracking-[0.15em] text-[var(--text-mid)]">World Risk</span><span className="text-[9px] text-[var(--warning)]">{risk.modeled ? 'MODEL' : 'SAMPLE'}</span>
           <span
             className="font-mono text-sm font-bold"
             style={{ color: riskColor(risk.score), textShadow: `0 0 10px ${riskColor(risk.score)}55` }}
