@@ -75,7 +75,7 @@ interface ApiEvent {
   id?: number | string
   title?: string
   source?: string
-  metadata?: { raw_event_id?: number }
+  metadata?: { raw_event_id?: number; analysis?: { country_codes?: string[] } }
   description?: string
   event_type?: string
   sub_type?: string
@@ -128,6 +128,7 @@ function mapApiEvent(event: ApiEvent): LiveEvent | null {
     country,
     type: mapEventType(event.sub_type, event.event_type),
     severity,
+    mentionedCountries: event.metadata?.analysis?.country_codes,
     headlineSource: event.metadata?.raw_event_id && severity === 5 ? event.source : undefined,
     lat: normalizeCoord(event.lat),
     lng: normalizeCoord(event.lng),
