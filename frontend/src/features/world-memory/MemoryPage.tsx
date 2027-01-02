@@ -97,7 +97,7 @@ function matchesQuery(a: Analogue, q: string): boolean {
 export default function MemoryPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const [query, setQuery] = useState(() => searchParams.get('q') ?? 'Taiwan semiconductor disruption')
+  const [query, setQuery] = useState(() => searchParams.get('q') ?? '')
   const [selected, setSelected] = useState<Analogue | null>(null)
 
   useEffect(() => {
@@ -119,7 +119,7 @@ export default function MemoryPage() {
   }
 
   return (
-    <div className="h-full flex flex-col p-4 gap-3 overflow-hidden bg-command">
+    <div className="h-full flex flex-col p-4 gap-3 overflow-y-auto bg-command">
       <div className="shrink-0 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-lg font-semibold tracking-wide text-[var(--text-hi)]">WORLD MEMORY</h1>
@@ -129,14 +129,14 @@ export default function MemoryPage() {
           <Search size={14} className="text-[var(--text-lo)]" />
           <input
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={e => { setQuery(e.target.value); setSelected(e.target.value ? ANALOGUES.find(item => matchesQuery(item, e.target.value)) ?? null : null) }}
             placeholder="Search memory..."
             className="flex-1 bg-transparent text-[12px] text-[var(--text-hi)]"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-3 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-3 shrink-0 lg:flex-1 lg:min-h-0">
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 overflow-y-auto pr-1 content-start">
           {filtered.map(a => (
             <button
@@ -217,7 +217,7 @@ export default function MemoryPage() {
                     <Globe2 size={13} /> REPLAY ON GLOBE
                   </button>
                   <button
-                    onClick={() => navigate('/simulator')}
+                    onClick={() => navigate('/simulator?description=' + encodeURIComponent(selected.title + '. ' + selected.summary))}
                     className="flex-1 flex items-center justify-center gap-2 rounded border border-[var(--line)] py-2 text-[10px] font-semibold tracking-[0.15em] text-[var(--text-mid)] hover:text-[var(--text-hi)] hover:border-[var(--line-strong)] transition-colors"
                   >
                     <Play size={12} /> SIMULATE
