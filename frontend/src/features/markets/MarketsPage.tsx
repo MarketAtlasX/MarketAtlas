@@ -1,3 +1,4 @@
+import PersonalPrice from './PersonalPrice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowDown, TrendingUp, ChevronRight, Search, Activity } from 'lucide-react'
@@ -10,6 +11,18 @@ import ProgressBar from '../../components/ui/ProgressBar'
 import Badge from '../../components/ui/Badge'
 import { fetchCanonicalCausalSubgraph, type CanonicalCausalSubgraph } from '../prediction-space/causalGraphApi'
 import { fetchMarketHistory, fetchMarketObservation, type MarketHistoryObservation, type MarketObservation } from '../../api/marketDataApi'
+
+function chartUrl(symbol: string) {
+  const listings: Record<string, string> = { NVDA: 'NASDAQ', AAPL: 'NASDAQ', TSM: 'NYSE', XOM: 'NYSE', SHEL: 'NYSE', GLD: 'AMEX' }
+  const config = {
+    symbol: listings[symbol] ? listings[symbol] + ':' + symbol : symbol,
+    autosize: true, width: '100%', height: '100%', theme: 'dark', style: '1',
+    interval: 'D', timezone: 'Etc/UTC', allow_symbol_change: false, hide_side_toolbar: true,
+    support_host: 'https://www.tradingview.com', utm_source: location.hostname,
+    utm_medium: 'widget_new', utm_campaign: 'advanced-chart',
+  }
+  return 'https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#' + encodeURIComponent(JSON.stringify(config))
+}
 
 const WATCHLIST = ['NVDA', 'TSM', 'XOM', 'SHEL', 'AAPL', 'GLD']
 
@@ -54,7 +67,7 @@ function CausalChain({ symbol }: { symbol: string }) {
   const nodeLabels = new Map((graph?.nodes ?? []).map(node => [String(node.id), String(node.label)]))
   const chain = graph?.edges.flatMap(edge => [nodeLabels.get(edge.source), nodeLabels.get(edge.target)]).filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index) ?? []
   return (
-    <Panel title="WHY?" corners>
+    <Panel title={graph?.edges.some(edge => edge.provider === 'seed-data') ? 'ILLUSTRATIVE SCENARIO' : 'RECORDED RELATIONSHIPS'} corners>
       {graph?.status !== 'supported' ? (
         <p className="text-[10px] text-[var(--text-lo)]">{graph?.limitations?.[0] ?? 'Loading canonical evidence...'}</p>
       ) : <div className="flex flex-col">
@@ -99,7 +112,7 @@ export default function MarketsPage() {
 
   const handleSearchSubmit = useCallback(() => {
     const cleaned = searchInput.trim().toUpperCase().replace(/[^A-Z0-9.]/g, '')
-    if (cleaned) {
+    if (cleaned && cleaned.length <= 15) {
       setSymbol(cleaned)
       setSearchInput('')
       setSearchOpen(false)
@@ -112,6 +125,7 @@ export default function MarketsPage() {
 
   useEffect(() => {
     let active = true
+    if (import.meta.env.MODE === 'hosted') return
     setPredictionState('loading')
     setPrediction(null)
     fetchPrediction(symbol)
@@ -135,6 +149,7 @@ export default function MarketsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    if (import.meta.env.MODE === 'hosted') return
     setMarketObservation({ symbol, assetType: 'equity', price: null, change: null, changePercent: null, timestamp: null, provider: null, freshness: 'unknown', status: 'unavailable' })
     setMarketHistory(null)
     void Promise.all([fetchMarketObservation(symbol, controller.signal), fetchMarketHistory(symbol, 'daily', controller.signal)])
@@ -158,7 +173,7 @@ export default function MarketsPage() {
             <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--accent)]">Market intelligence</span>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-hi)]">Markets</h1>
-          <p className="text-[11px] text-[var(--text-mid)] mt-1">Cross-asset outlook, geopolitical exposure and scenario risk</p>
+          <p className="text-[11px] text-[var(--text-mid)] mt-1">Explore price history and the evidence behind market connections</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {searchOpen ? (
@@ -217,6 +232,20 @@ export default function MarketsPage() {
         </div>
       </div>
 
+      {import.meta.env.MODE === 'hosted' ? (
+        <div className="grid shrink-0 gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="min-w-0">
+            <div className="flex justify-between text-xs text-[var(--text-mid)] pb-2">
+              <span>{symbol} · Delayed chart</span>
+              <a target="_blank" rel="noopener noreferrer" className="text-[var(--accent)]" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(symbol)}`}>Open TradingView ↗</a>
+            </div>
+            <iframe key={symbol} title={`${symbol} TradingView price chart`} referrerPolicy="origin"
+              className="w-full h-[55dvh] min-h-[360px] rounded border border-[var(--line)]"
+              src={chartUrl(symbol)} />
+          </div>
+          <div><PersonalPrice symbol={symbol} /></div>
+        </div>
+      ) : <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px border border-[var(--line)] bg-[var(--line)]">
         {[
           ['Risk regime', prediction?.direction ?? 'UNAVAILABLE', prediction?.direction === 'BEARISH' ? 'var(--critical)' : prediction ? 'var(--accent)' : 'var(--text-lo)'],
@@ -276,11 +305,12 @@ export default function MarketsPage() {
         </div>
       </div>
 
+      </>}
       <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--line)]">
         <span className="panel-title flex items-center gap-1">
           <ChevronRight size={11} /> Recorded links
         </span>
-        <Link to="/graph" className="text-xs text-[var(--accent)]">Open graph</Link>
+        <Link to={`/graph?entity=${encodeURIComponent(symbol)}`} className="text-xs text-[var(--accent)]">Open graph</Link>
       </div>
       <CausalChain symbol={symbol} />
     </div>
