@@ -10,6 +10,18 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles/index.css'
 
 
+// A release can replace lazy chunks while an older tab is open.
+window.addEventListener('vite:preloadError', event => {
+  if (!navigator.onLine) return
+  try {
+    const key = 'marketatlas:last-chunk-reload'
+    if (Date.now() - Number(sessionStorage.getItem(key)) < 60000) return
+    sessionStorage.setItem(key, String(Date.now()))
+    event.preventDefault()
+    window.location.reload()
+  } catch { /* Let the error boundary handle unavailable session storage. */ }
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
