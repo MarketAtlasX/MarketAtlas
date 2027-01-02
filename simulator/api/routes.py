@@ -82,7 +82,7 @@ def create_scenario(body: CreateScenarioRequest):
     try:
         events = [
             InjectedEvent(
-                event_type=EventType(e.get("type", "default")),
+                event_type=EventType(e.get("event_type", e.get("type", "default"))),
                 title=e.get("title", ""),
                 description=e.get("description", ""),
                 countries=e.get("countries", []),
@@ -90,6 +90,8 @@ def create_scenario(body: CreateScenarioRequest):
             )
             for e in body.events
         ]
+        if not events:
+            events = _parser.parse_natural_language(f"{body.title} {body.description}").injected_events
         assumptions = AssumptionGraph()
         for a in body.assumptions:
             assumptions.add_assumption(Assumption(
@@ -113,8 +115,8 @@ def create_scenario(body: CreateScenarioRequest):
         )
         _scenario_store[scenario.id] = scenario
 
-        sim = Simulation(id=str(uuid.uuid4()), scenario=scenario)
-        _store[sim.id] = sim
+        sim = Simulation(id=scenario.id, scenario=scenario)
+        _store[scenario.id] = sim
 
         return {
             "scenario_id": scenario.id,
@@ -134,7 +136,7 @@ def run_simulation(body: RunSimulationRequest):
     sim = _store.get(body.scenario_id)
     if not sim:
         sim = Simulation(id=str(uuid.uuid4()), scenario=scenario)
-        _store[sim.id] = sim
+    _store[sim.id] = sim
 
     try:
         run = _runner.run(
@@ -151,7 +153,10 @@ def run_simulation(body: RunSimulationRequest):
             sector_data=body.sector_data,
         )
 
+        report = _reporter.generate(sim)
+        report["portfolio_impact"].update(portfolio_impact)
         return {
+            "report": report,
             "run_id": run.run_id,
             "simulation_id": sim.id,
             "status": "completed",
